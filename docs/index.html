@@ -70,6 +70,8 @@
     .district-view .region.within-selection:not(.infected) { fill: #a4b957; }
     .region.infected { fill: var(--infection); fill-opacity: 1; }
     #map:not(.district-view) #areas { pointer-events: none; }
+    #overview-infections { pointer-events: none; }
+    .district-view #overview-infections { display: none; }
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
     .map-label.province { font-size: var(--province-label-size, 12px); }
@@ -154,7 +156,7 @@
     <div class="intro">
       <div>
         <h1>게임 지역 선택</h1>
-        <p>지도에서 플레이할 지역을 선택하세요.</p>
+        <p>지도를 확대해 시·군·구를 선택한 뒤 좀비 바이러스를 퍼뜨리세요.</p>
       </div>
       <div class="country"><strong>대한민국</strong> <span id="coverage"></span></div>
     </div>
@@ -167,6 +169,7 @@
           <svg id="map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="대한민국 행정구역 지도. 방향키로 지역을 이동하고 Enter로 선택하세요.">
             <g id="areas"></g>
             <g id="province-areas"></g>
+            <g id="overview-infections" aria-hidden="true"></g>
             <g id="outlines"></g>
             <g id="labels"></g>
             <g id="district-labels" aria-hidden="true"></g>
@@ -195,17 +198,15 @@
       <aside class="sidebar" aria-labelledby="selection-title">
         <div class="selection">
           <h2 id="selection-title">지역 인구</h2>
-          <div role="status" aria-atomic="true">
-            <p id="selection">지도에서 지역을 선택하세요.</p>
-            <div id="population" class="population" hidden>
-              <p>주민등록 거주자</p>
-              <strong id="population-total"></strong>
-              <p id="population-period"></p>
-              <p id="population-note" class="population-note" hidden>행정동 통계를 개편 전 지도 경계로 합산했습니다.</p>
-              <div class="infection-count">
-                <p>감염자 수</p>
-                <strong id="infected-total"></strong>
-              </div>
+          <p id="selection" role="status">지도에서 지역을 선택하세요.</p>
+          <div id="population" class="population" hidden>
+            <p>주민등록 거주자</p>
+            <strong id="population-total"></strong>
+            <p id="population-period"></p>
+            <p id="population-note" class="population-note" hidden>행정동 통계를 개편 전 지도 경계로 합산했습니다.</p>
+            <div class="infection-count">
+              <p>감염자 수</p>
+              <strong id="infected-total"></strong>
             </div>
           </div>
           <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer" hidden>출처 · 행정안전부 주민등록 인구통계</a>
@@ -545,6 +546,7 @@
     const stage = get("map-stage");
     const areaLayer = get("areas");
     const provinceAreaLayer = get("province-areas");
+    const overviewInfections = get("overview-infections");
     const outlineLayer = get("outlines");
     const labelLayer = get("labels");
     const districtLabelLayer = get("district-labels");
@@ -564,7 +566,11 @@
       provincePopulations.set(district.province, total + populationData.districts[district.code]);
       if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
     }
-    const districtInfections = new Map();
+    let districtInfections = new Map();
+    let districtNeighbors;
+    let infectionTimer;
+    const infectionInterval = 2000;
+    const spreadThreshold = 8;
     const infectButton = get("infect");
     const paths = new Map();
     const districtLabelPoints = new Map();
@@ -647,6 +653,7 @@
       paths.get(keyboardRegion.districts).setAttribute("tabindex", districtView ? "0" : "-1");
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
+      updateInfectButton();
       positionPin();
       resizeProvinceLabels();
       scheduleDistrictLabels();
@@ -729,12 +736,13 @@
     function drawMap() {
       areaLayer.replaceChildren();
       provinceAreaLayer.replaceChildren();
+      overviewInfections.replaceChildren();
       outlineLayer.replaceChildren();
       labelLayer.replaceChildren();
       paths.clear();
       for (const region of data.districts) {
         const path = svgElement("path", {
-          d: region.path, "data-code": region.code, class: "region", role: "button",
+          id: "district-" + region.code, d: region.path, "data-code": region.code, class: "region", role: "button",
           tabindex: "-1", "aria-label": fullName(region), "aria-pressed": "false"
         });
         path.classList.toggle("alternate", provinceOrder.get(region.province) % 2 === 1);
@@ -771,6 +779,7 @@
         label.textContent = name;
         labelLayer.append(label);
       }
+      paintInfections();
     }
 
     function infectionCount(code) {
@@ -784,8 +793,89 @@
       return (districtInfections.get(code) ?? 0) < populationData.districts[code];
     }
 
-    function selectedDistricts() {
-      return selection ? districtsByProvince.get(selection.code) ?? [selection.code] : [];
+    function selectedDistrictForInfection() {
+      return districtView && selection && !provinces.has(selection.code) ? selection.code : null;
+    }
+
+    function updateInfectButton() {
+      const code = selectedDistrictForInfection();
+      infectButton.hidden = code === null;
+      infectButton.disabled = code === null || !canInfectDistrict(code);
+    }
+
+    function findDistrictNeighbors() {
+      const neighbors = new Map(data.districts.map(({ code }) => [code, new Set()]));
+      const borderOwners = new Map();
+      for (const { code, path } of data.districts) {
+        // Each closed ring contains absolute coordinate pairs in the embedded map data.
+        for (const [, ring] of path.matchAll(/M([^Z]+)Z/g)) {
+          const coordinates = ring.trim().split(/\s+/);
+          const points = [];
+          for (let index = 0; index < coordinates.length; index += 2) {
+            points.push(coordinates[index] + "," + coordinates[index + 1]);
+          }
+          for (let index = 0; index < points.length; index++) {
+            const start = points[index];
+            const end = points[(index + 1) % points.length];
+            if (start === end) continue;
+            const border = start < end ? start + "|" + end : end + "|" + start;
+            const owner = borderOwners.get(border);
+            if (owner === undefined) borderOwners.set(border, code);
+            else if (owner !== code) {
+              neighbors.get(code).add(owner);
+              neighbors.get(owner).add(code);
+            }
+          }
+        }
+      }
+      return neighbors;
+    }
+
+    function paintInfections() {
+      for (const code of districtInfections.keys()) {
+        const path = paths.get(code);
+        if (path.classList.contains("infected")) continue;
+        path.classList.add("infected");
+        // Keep infected district shapes above the province hover and selection fills.
+        overviewInfections.append(svgElement("use", { href: "#district-" + code }));
+      }
+      paintInfectionDetails();
+    }
+
+    function paintInfectionDetails() {
+      updateInfectButton();
+      if (!selection) return;
+      const total = populationFormatter.format(infectionCount(selection.code)) + "명";
+      const display = get("infected-total");
+      if (display.textContent !== total) display.textContent = total;
+    }
+
+    function advanceInfections() {
+      const next = new Map(districtInfections);
+      let changed = false;
+      // Read only the previous tick, so a new infection cannot spread again in the same tick.
+      for (const [code, count] of districtInfections) {
+        const population = populationData.districts[code];
+        const grown = Math.min(population, count + Math.ceil(count / 2));
+        if (grown > count) {
+          next.set(code, grown);
+          changed = true;
+        }
+        if (count < Math.min(spreadThreshold, population)) continue;
+        for (const neighbor of districtNeighbors.get(code)) {
+          if (!next.has(neighbor) && populationData.districts[neighbor] > 0) {
+            next.set(neighbor, 1);
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        districtInfections = next;
+        paintInfections();
+      } else {
+        clearInterval(infectionTimer);
+        infectionTimer = undefined;
+      }
     }
 
     function paintSelection() {
@@ -794,19 +884,16 @@
         const active = code === selection?.code;
         path.classList.toggle("active", active);
         path.classList.toggle("within-selection", Boolean(provinceSelected && !active && regions.get(code).province === selection.code));
-        path.classList.toggle("infected", infectionCount(code) > 0);
         path.setAttribute("aria-pressed", String(active));
       }
       get("selection").textContent = selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
       get("population").hidden = !selection;
       get("population-source").hidden = !selection;
       get("actions").hidden = !selection;
-      infectButton.hidden = !selection;
-      infectButton.disabled = !selectedDistricts().some(canInfectDistrict);
+      paintInfectionDetails();
       if (selection) {
         const total = provinceSelected ? provincePopulations.get(selection.code) : populationData.districts[selection.code];
         get("population-total").textContent = Number.isSafeInteger(total) ? populationFormatter.format(total) + "명" : "공개 자료 없음";
-        get("infected-total").textContent = populationFormatter.format(infectionCount(selection.code)) + "명";
         get("population-note").hidden = !(provinceSelected ? regroupedProvinces.has(selection.code) : populationData.regrouped.includes(selection.code));
         const query = encodeURIComponent(fullName(selection) + ", 대한민국");
         get("google-link").href = "https://www.google.com/maps/search/?api=1&query=" + query;
@@ -837,10 +924,12 @@
     get("zoom-out").addEventListener("click", () => zoom(1 / 0.72));
     get("reset-view").addEventListener("click", () => setView(homeView));
     infectButton.addEventListener("click", () => {
-      for (const code of selectedDistricts()) {
-        if (canInfectDistrict(code)) districtInfections.set(code, infectionCount(code) + 1);
-      }
-      paintSelection();
+      const code = selectedDistrictForInfection();
+      if (code === null || !canInfectDistrict(code)) return;
+      districtInfections.set(code, infectionCount(code) + 1);
+      paintInfections();
+      districtNeighbors ??= findDistrictNeighbors();
+      infectionTimer ??= setInterval(advanceInfections, infectionInterval);
     });
     function closeMapPlace() {
       pinPoint = null;
