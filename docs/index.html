@@ -69,6 +69,7 @@
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
     .map-label.sea { fill: #9eaeb0; stroke: none; font-size: 12px; font-weight: 500; letter-spacing: .22em; }
+    .map-label.district { stroke-width: 3px; vector-effect: non-scaling-stroke; font-size: inherit; }
     .map-tools { display: grid; gap: 4px; position: absolute; right: 13px; bottom: 13px; }
     .map-tools button { width: 39px; height: 39px; border: 1px solid #526354; background: #212d24; border-radius: 7px; font-size: 1.15rem; }
     .map-tools button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -172,6 +173,7 @@
             <g id="areas"></g>
             <g id="outlines"></g>
             <g id="labels"></g>
+            <g id="district-labels" aria-hidden="true"></g>
           </svg>
           <div class="north" aria-hidden="true">N</div>
           <div id="tooltip" class="tooltip" aria-hidden="true" hidden></div>
@@ -500,6 +502,7 @@
     const areaLayer = get("areas");
     const outlineLayer = get("outlines");
     const labelLayer = get("labels");
+    const districtLabelLayer = get("district-labels");
     const results = get("results");
     const search = get("search");
     const filter = get("province");
@@ -511,6 +514,11 @@
     const provinceOrder = new Map(data.provinces.map((region, index) => [region.code, index]));
     const regions = new Map([...data.provinces, ...data.districts].map((region) => [region.code, region]));
     const paths = new Map();
+    const districtLabelPoints = new Map();
+    const labelMeasure = document.createElement("canvas").getContext("2d");
+    const districtZoomSpan = 240;
+    let districtLabelFrame = 0;
+    let visibleCodes = new Set();
     let mode = "districts";
     let selection = null;
     let pinPoint = null;
@@ -577,10 +585,67 @@
       view = next;
       svg.setAttribute("viewBox", view.join(" "));
       const span = Math.max(view[2], view[3]);
-      labelLayer.style.display = span < 240 ? "none" : "";
+      labelLayer.style.display = mode === "districts" && span < districtZoomSpan ? "none" : "";
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
       positionPin();
+      scheduleDistrictLabels();
+    }
+
+    function districtLabelPoint(region) {
+      if (districtLabelPoints.has(region.code)) return districtLabelPoints.get(region.code);
+      const [left, top, right, bottom] = region.bounds;
+      const path = paths.get(region.code);
+      const fractions = [.5, .35, .65, .2, .8, .05, .95];
+      for (const row of fractions) {
+        for (const column of fractions) {
+          const point = new DOMPoint(left + (right - left) * column, top + (bottom - top) * row);
+          if (path.isPointInFill(point)) {
+            districtLabelPoints.set(region.code, point);
+            return point;
+          }
+        }
+      }
+      districtLabelPoints.set(region.code, null);
+      return null;
+    }
+
+    function scheduleDistrictLabels() {
+      if (!districtLabelFrame) districtLabelFrame = requestAnimationFrame(drawDistrictLabels);
+    }
+
+    function drawDistrictLabels() {
+      districtLabelFrame = 0;
+      districtLabelLayer.replaceChildren();
+      if (mode !== "districts" || Math.max(view[2], view[3]) >= districtZoomSpan) return;
+      const matrix = svg.getScreenCTM();
+      if (!matrix || matrix.a <= 0) return;
+      const viewport = svg.getBoundingClientRect();
+      districtLabelLayer.style.fontSize = 12 / matrix.a + "px";
+      labelMeasure.font = "720 12px " + getComputedStyle(svg).fontFamily;
+      const occupied = mapPlace.hidden ? [] : [
+        mapPlaceName.getBoundingClientRect(),
+        mapPlace.querySelector(".map-pin").getBoundingClientRect()
+      ];
+      for (const region of data.districts) {
+        if (!visibleCodes.has(region.code) || (!mapPlace.hidden && region === selection)) continue;
+        const [left, top, right, bottom] = region.bounds;
+        if (right * matrix.a + matrix.e < viewport.left || left * matrix.a + matrix.e > viewport.right ||
+            bottom * matrix.d + matrix.f < viewport.top || top * matrix.d + matrix.f > viewport.bottom ||
+            Math.max(right - left, bottom - top) * matrix.a < 22) continue;
+        const point = districtLabelPoint(region);
+        if (!point) continue;
+        const { x, y } = point.matrixTransform(matrix);
+        const halfWidth = labelMeasure.measureText(region.name).width / 2 + 4;
+        const box = { left: x - halfWidth, right: x + halfWidth, top: y - 10, bottom: y + 10 };
+        if (box.left < viewport.left || box.right > viewport.right || box.top < viewport.top || box.bottom > viewport.bottom ||
+            occupied.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue;
+        const label = svgElement("text", { x: point.x, y: point.y, "text-anchor": "middle",
+          "dominant-baseline": "central", class: "map-label district" });
+        label.textContent = region.name;
+        districtLabelLayer.append(label);
+        occupied.push(box);
+      }
     }
 
     function zoom(factor, anchor) {
@@ -653,6 +718,7 @@
       }
       if (focusMap && region) setView(fit(region.bounds, 36, 1.4));
       else positionPin();
+      scheduleDistrictLabels();
       document.dispatchEvent(new CustomEvent("regionchange", {
         detail: region ? { code: region.code, name: fullName(region), provinceCode: region.province, level: mode } : null
       }));
@@ -665,12 +731,12 @@
         (!province || region.province === province) &&
         terms.every((term) => normalize(fullName(region)).includes(term))
       );
-      const visible = new Set(shown.map((region) => region.code));
+      visibleCodes = new Set(shown.map((region) => region.code));
       for (const [code, path] of paths) {
-        path.classList.toggle("dimmed", !visible.has(code));
-        path.classList.toggle("matched", terms.length > 0 && visible.has(code));
+        path.classList.toggle("dimmed", !visibleCodes.has(code));
+        path.classList.toggle("matched", terms.length > 0 && visibleCodes.has(code));
       }
-      if (selection && !visible.has(selection.code)) selectRegion(null);
+      if (selection && !visibleCodes.has(selection.code)) selectRegion(null);
       const items = shown.map((region) => {
         const li = document.createElement("li");
         const button = document.createElement("button");
@@ -696,6 +762,7 @@
       results.scrollTop = 0;
       get("count").textContent = shown.length + "개 지역";
       paintSelection();
+      scheduleDistrictLabels();
     }
 
     function switchMode(next) {
@@ -724,11 +791,15 @@
     function closeMapPlace() {
       pinPoint = null;
       positionPin();
+      scheduleDistrictLabels();
     }
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && pinPoint) closeMapPlace();
     });
-    new ResizeObserver(positionPin).observe(stage);
+    new ResizeObserver(() => {
+      positionPin();
+      scheduleDistrictLabels();
+    }).observe(stage);
     get("clear").addEventListener("click", () => {
       selectRegion(null);
       search.focus();
