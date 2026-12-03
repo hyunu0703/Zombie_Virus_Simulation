@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="대한민국 시·도와 시·군·구의 경계에서 게임 지역을 선택하세요.">
+  <meta name="description" content="전국 감염 속보를 확인하고 지역 봉쇄와 군대 투입으로 좀비 확산을 막으세요.">
   <meta name="theme-color" content="#111913">
-  <title>지역 선택 · 좀비 시뮬레이션</title>
+  <title>전국 감염 대응 · 좀비 시뮬레이션</title>
   <style>
     :root {
       color-scheme: dark;
@@ -44,7 +44,7 @@
     .country strong { color: var(--accent); font-weight: 650; }
     .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 346px; gap: 14px; }
     .map-panel, .sidebar { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
-    .map-panel { display: flex; flex-direction: column; background: #151d19; }
+    .map-panel { display: flex; flex-direction: column; align-self: start; background: #151d19; }
     .map-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; padding: 13px 16px; min-height: 61px; background: #19221a; border-bottom: 1px solid var(--line); }
     .map-head h2, .sidebar h2 { font-size: 1rem; letter-spacing: -.03em; }
     .national-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
@@ -140,7 +140,8 @@
     .selection { padding: 18px 16px; }
     .selection h2 { margin-bottom: 10px; }
     #selection { font-size: 1.03rem; font-weight: 750; }
-    .population { margin-top: 14px; padding-block: 12px; border-block: 1px solid var(--line); }
+    .region-details { border-top: 1px solid var(--line); }
+    .population { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
     .population p { color: var(--muted); font-size: .8rem; }
     .population strong { display: block; margin-block: 3px 6px; color: var(--accent); font-size: clamp(1.4rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
     .population-note { margin-top: 6px; }
@@ -151,9 +152,36 @@
     .selection a { color: var(--accent); }
     #population-source { display: inline-block; margin-top: 10px; }
     .selection button { border: 0; padding: 6px 1px; background: transparent; color: var(--muted); }
-    #infect { width: 100%; padding: 9px 10px; margin-top: 14px; color: var(--infection-text); background: #352021; border: 1px solid #a75050; border-radius: 7px; font-weight: 700; }
-    #infect:hover:not(:disabled) { background: #4b2829; }
-    #infect:disabled { opacity: .5; cursor: default; }
+    .gamebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .gamebar p { flex: 1 1 190px; font-size: .84rem; color: var(--muted); }
+    .gamebar[data-outcome="won"] p { color: var(--accent); }
+    .gamebar[data-outcome="lost"] p { color: var(--infection-text); }
+    .gamebar button, .command button, .command select {
+      padding: 7px 9px; border: 1px solid #586b5a; border-radius: 6px; background: #263429; color: var(--ink);
+      font-size: .82rem;
+    }
+    .gamebar button:hover:not(:disabled), .command button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: .5; cursor: default; }
+    #start-game { background: var(--accent); color: #19221a; font-weight: 750; }
+    .command, .news { border-top: 1px solid var(--line); padding: 14px 16px; }
+    .command { display: grid; gap: 9px; }
+    .command p, .command li, .news p { color: var(--muted); font-size: .81rem; line-height: 1.5; }
+    .command label { display: grid; gap: 5px; font-size: .8rem; color: var(--muted); }
+    .command select { width: 100%; }
+    .command-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .unit-list, .news ol { list-style: none; padding: 0; margin: 0; }
+    .unit-list li + li { margin-top: 4px; }
+    .news h2 { margin-bottom: 8px; }
+    .news ol { max-height: 128px; overflow: auto; }
+    .news button { width: 100%; display: flex; gap: 9px; align-items: baseline; text-align: left; padding: 8px; background: transparent; border: 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
+    .news button:hover { background: #263429; }
+    .news time { color: var(--muted); white-space: nowrap; }
+    #response-map { pointer-events: none; }
+    .blockade-outline { fill: none; stroke: #ffba73; stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .evacuation-route { fill: none; stroke: #8ce6e2; stroke-width: 2.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+    .response-marker { stroke-width: 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+    .map-foot .blockade-key { background: #ffba73; }
+    .map-foot .route-key { background: #8ce6e2; }
     .credits { display: flex; flex-wrap: wrap; gap: 6px 15px; color: var(--muted); padding-block: 14px 22px; font-size: .78rem; }
     @media (max-width: 850px) {
       .shell { width: min(100% - 36px, 1376px); }
@@ -179,8 +207,8 @@
   <main class="shell">
     <div class="intro">
       <div>
-        <h1>게임 지역 선택</h1>
-        <p>지도를 확대해 시·군·구를 선택한 뒤 좀비 바이러스를 퍼뜨리세요.</p>
+        <h1>전국 감염 대응</h1>
+        <p>대응 본부를 정하고 전국 감염자를 제거하세요. 비감염 인구가 0명이 되면 패배합니다.</p>
       </div>
       <div class="country"><strong>대한민국</strong> <span id="coverage"></span></div>
     </div>
@@ -197,11 +225,27 @@
               <dt>전국 감염률</dt>
               <dd id="national-infection-rate"></dd>
             </div>
+            <div>
+              <dt>비감염 인구</dt>
+              <dd id="national-healthy"></dd>
+            </div>
           </dl>
+        </div>
+        <div id="gamebar" class="gamebar">
+          <p id="game-status" role="status">지도에서 대응 본부를 선택하세요.</p>
+          <button id="start-game" type="button" disabled>본부 지정 및 시작</button>
+          <button id="pause-game" type="button" hidden>일시정지</button>
+          <button id="step-game" type="button" hidden>한 턴 진행</button>
+          <button id="restart-game" type="button" hidden>새 게임</button>
         </div>
         <div class="map-stage" id="map-stage">
           <svg id="map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="대한민국 행정구역 지도. 방향키로 지역을 이동하고 Enter로 선택하세요.">
             <defs id="infection-clips"></defs>
+            <defs>
+              <marker id="route-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="3" markerHeight="3" orient="auto">
+                <path d="M0 0L8 4L0 8Z" fill="#8ce6e2"/>
+              </marker>
+            </defs>
             <g id="areas"></g>
             <g id="province-areas"></g>
             <g id="infection-fills" aria-hidden="true"></g>
@@ -210,6 +254,7 @@
             <g id="district-labels" aria-hidden="true"></g>
             <g id="infection-origins" aria-hidden="true"></g>
             <g id="spread-arrows" aria-hidden="true"></g>
+            <g id="response-map" aria-hidden="true"></g>
           </svg>
           <div class="north" aria-hidden="true">N</div>
           <div id="tooltip" class="tooltip" aria-hidden="true" hidden></div>
@@ -231,18 +276,54 @@
           <span><i></i>선택한 지역</span>
           <span><i class="infection-key" aria-hidden="true"></i>감염 범위</span>
           <span><b class="spread-key" aria-hidden="true">→</b>전파 방향</span>
+          <span><i class="blockade-key" aria-hidden="true"></i>봉쇄 · 감염 의심</span>
+          <span><i class="route-key" aria-hidden="true"></i>대피로 · 대응 본부</span>
         </div>
       </section>
       <aside class="sidebar" aria-labelledby="selection-title">
         <div class="selection">
           <h2 id="selection-title">지역 인구</h2>
           <p id="selection" role="status">지도에서 지역을 선택하세요.</p>
-          <div id="population" class="population" hidden>
-            <p>주민등록 거주자</p>
+        </div>
+        <section id="news" class="news" aria-labelledby="news-title" hidden>
+          <h2 id="news-title">전국 속보</h2>
+          <p id="news-empty">감염 의심 신고를 기다리는 중입니다.</p>
+          <ol id="news-items" aria-live="polite" aria-relevant="additions"></ol>
+        </section>
+        <section id="command" class="command" aria-labelledby="command-title" hidden>
+          <h2 id="command-title" tabindex="-1">지역 대응</h2>
+          <label id="district-picker" hidden>명령할 시·군·구
+            <select id="command-district"></select>
+          </label>
+          <p id="command-status"></p>
+          <label>대피 목적지
+            <select id="evacuation-destination"></select>
+          </label>
+          <div class="command-actions">
+            <button id="blockade" type="button">전면 봉쇄</button>
+            <button id="set-corridor" type="button">지정 대피로 유지</button>
+            <button id="lift-blockade" type="button">봉쇄 해제</button>
+          </div>
+          <label>대응 부대
+            <select id="command-unit">
+              <option value="1">제1부대</option>
+              <option value="2">제2부대</option>
+              <option value="3">제3부대</option>
+            </select>
+          </label>
+          <div class="command-actions">
+            <button id="deploy" type="button">군대 투입</button>
+            <button id="withdraw" type="button">선택 부대 철수</button>
+          </div>
+          <ul id="unit-list" class="unit-list" aria-label="부대 현황"></ul>
+        </section>
+        <div id="region-details" class="selection region-details" hidden>
+          <div id="population" class="population">
+            <p id="population-label">주민등록 거주자</p>
             <strong id="population-total"></strong>
             <p id="population-period"></p>
             <p id="population-note" class="population-note" hidden>행정동 통계를 개편 전 지도 경계로 합산했습니다.</p>
-            <div class="infection-stats">
+            <div id="local-infection-stats" class="infection-stats">
               <div>
                 <p>감염자 수</p>
                 <strong id="infected-total"></strong>
@@ -253,8 +334,7 @@
               </div>
             </div>
           </div>
-          <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer" hidden>출처 · 행정안전부 주민등록 인구통계</a>
-          <button id="infect" type="button" hidden disabled>좀비 바이러스 퍼뜨리기</button>
+          <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer">출처 · 행정안전부 주민등록 인구통계</a>
           <div class="actions" id="actions" hidden>
             <a id="google-link" target="_blank" rel="noopener noreferrer">Google 지도에서 보기</a>
             <button id="clear" type="button">선택 해제</button>
@@ -579,6 +659,7 @@
       }
     }
   </script>
+  <script src="simulation.js"></script>
   <script>
     const data = JSON.parse(document.getElementById("boundary-data").textContent);
     const get = (id) => document.getElementById(id);
@@ -618,25 +699,20 @@
       if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
     }
     const nationalPopulation = [...provincePopulations.values()].reduce((total, population) => total + population, 0);
-    const districtInfections = new Map();
     const infectionPaint = new Map();
     let districtNeighbors;
-    let infectionTimer;
-    let infectionTick = 0;
-    const infectionInterval = 1000;
+    let game = null;
+    let headquarters = null;
+    let timer = null;
+    let commandCode = null;
+    let visibleNews = 0;
+    const turnDuration = 2000;
     const infectionGridResolution = 28;
     const infectionSteps = [
       [-1, 0], [1, 0], [0, -1], [0, 1],
       [-1, -1], [-1, 1], [1, -1], [1, 1],
     ];
-    const infectionTiers = [
-      { populationLimit: 5000, growthRate: 0.45, spreadRatio: 0.25, spreadInterval: 3 },
-      { populationLimit: 50000, growthRate: 0.8, spreadRatio: 0.18, spreadInterval: 2 },
-      { populationLimit: 500000, growthRate: 1.35, spreadRatio: 0.12, spreadInterval: 2 },
-      { populationLimit: 2000000, growthRate: 2.2, spreadRatio: 0.08, spreadInterval: 1 },
-      { populationLimit: Infinity, growthRate: 3.2, spreadRatio: 0.05, spreadInterval: 1 },
-    ];
-    const infectButton = get("infect");
+    const responseMap = get("response-map");
     const paths = new Map();
     const districtLabelPoints = new Map();
     const labelMeasure = document.createElement("canvas").getContext("2d");
@@ -645,7 +721,6 @@
     let districtView;
     const keyboardRegion = { provinces: data.provinces[0].code, districts: data.districts[0].code };
     let selection = null;
-    let selectionPoint = null;
     let pinPoint = null;
     let view;
     let drag = null;
@@ -856,41 +931,6 @@
       return provincePopulations.get(code) ?? populationData.districts[code];
     }
 
-    function infectionCount(code) {
-      const districts = districtsByProvince.get(code);
-      return districts
-        ? districts.reduce((total, district) => total + (districtInfections.get(district)?.count ?? 0), 0)
-        : districtInfections.get(code)?.count ?? 0;
-    }
-
-    function canInfectDistrict(code) {
-      return !districtInfections.has(code) && populationData.districts[code] > 0;
-    }
-
-    function seedDistrictInfection(code, origin, showOrigin = false) {
-      const population = populationData.districts[code];
-      const tier = infectionTiers.find(({ populationLimit }) => population < populationLimit);
-      districtInfections.set(code, {
-        count: 1,
-        remainder: 0,
-        nextSpreadTick: 0,
-        population,
-        tier,
-        origin,
-        showOrigin,
-      });
-    }
-
-    function selectedDistrictForInfection() {
-      return districtView && selection && !provinces.has(selection.code) ? selection.code : null;
-    }
-
-    function updateInfectButton() {
-      const code = selectedDistrictForInfection();
-      infectButton.hidden = code === null;
-      infectButton.disabled = code === null || !canInfectDistrict(code);
-    }
-
     function findDistrictNeighbors() {
       const neighbors = new Map(data.districts.map(({ code }) => [code, new Map()]));
       const borderOwners = new Map();
@@ -923,7 +963,47 @@
           }
         }
       }
+      // Join islands and any disconnected map polygons to their nearest connected
+      // district with a ferry route, so every district can be reached in play.
+      const connected = new Set();
+      function connect(start) {
+        const queue = [start];
+        connected.add(start);
+        for (const code of queue) {
+          for (const neighbor of neighbors.get(code).keys()) {
+            if (connected.has(neighbor)) continue;
+            connected.add(neighbor);
+            queue.push(neighbor);
+          }
+        }
+      }
+      const centers = new Map(data.districts.map((region) => [region.code, regionCenter(region)]));
+      connect(data.districts[0].code);
+      while (connected.size < neighbors.size) {
+        let distance = Infinity;
+        let from;
+        let to;
+        for (const [code, point] of centers) {
+          if (connected.has(code)) continue;
+          for (const neighbor of connected) {
+            const other = centers.get(neighbor);
+            const squared = (point.x - other.x) ** 2 + (point.y - other.y) ** 2;
+            if (squared >= distance) continue;
+            distance = squared;
+            from = neighbor;
+            to = code;
+          }
+        }
+        neighbors.get(from).set(to, null);
+        neighbors.get(to).set(from, null);
+        connect(to);
+      }
       return neighbors;
+    }
+
+    function regionCenter(region) {
+      const [left, top, right, bottom] = region.bounds;
+      return districtLabelPoint(region) ?? new DOMPoint((left + right) / 2, (top + bottom) / 2);
     }
 
     function infectionRoute(region, origin) {
@@ -993,9 +1073,9 @@
       return { shapes, landArrivals, size };
     }
 
-    function paintDistrictInfection(code, infection) {
+    function paintDistrictInfection(code, district, origin) {
       const region = regions.get(code);
-      const progress = infection.count / infection.population;
+      const progress = district.infected / (district.healthy + district.infected);
       const complete = progress >= 1;
       let paint = infectionPaint.get(code);
       if (!paint) {
@@ -1009,37 +1089,48 @@
         overlay.append(base, front);
         infectionFills.append(overlay);
         paint = {
-          base, front, route: complete ? null : infectionRoute(region, infection.origin),
+          base, front, clip, overlay, route: infectionRoute(region, origin),
           visited: 0, filled: "", complete: false,
         };
-        if (infection.showOrigin && progress < 0.02) {
-          const { x: cx, y: cy } = infection.origin;
-          paint.seedFill = svgElement("circle", { cx, cy, r: 0, class: "infection-seed-fill" });
-          paint.marker = svgElement("circle", { cx, cy, r: 0.1, class: "infection-origin" });
-          overlay.append(paint.seedFill);
-          infectionOrigins.append(paint.marker);
-        }
+        const { x: cx, y: cy } = origin;
+        paint.seedFill = svgElement("circle", { cx, cy, r: 0, class: "infection-seed-fill" });
+        paint.marker = svgElement("circle", { cx, cy, r: 0.1, class: "infection-origin" });
+        overlay.append(paint.seedFill);
+        infectionOrigins.append(paint.marker);
         infectionPaint.set(code, paint);
       }
-      if (paint.complete) return;
-      if (progress >= 0.02) paint.marker?.remove();
+      paint.marker.style.display = progress >= 0.02 ? "none" : "";
       if (complete) {
-        paint.base.setAttribute("d", paint.filled);
-        paint.front.replaceChildren(svgElement("path", { d: region.path, class: "infection-front" }));
-        paint.route = null;
-        paint.filled = "";
+        if (!paint.complete) {
+          paint.base.setAttribute("d", region.path);
+          paint.front.replaceChildren();
+        }
         paint.complete = true;
         return;
       }
       const { shapes, landArrivals, size } = paint.route;
       const cellProgress = progress * landArrivals.length;
-      if (paint.seedFill && cellProgress < 1) {
+      if (cellProgress < 1) {
+        paint.base.removeAttribute("d");
+        paint.front.replaceChildren();
         paint.seedFill.setAttribute("r", size / 2 * Math.sqrt(cellProgress));
+        paint.visited = 0;
+        paint.filled = "";
+        paint.complete = false;
         return;
       }
+      paint.seedFill.setAttribute("r", 0);
       const landCount = Math.max(1, Math.floor(cellProgress));
       const visited = landArrivals[landCount - 1] ?? 1;
-      if (visited <= paint.visited) return;
+      if (paint.complete || visited < paint.visited) {
+        paint.filled = shapes.slice(0, visited).join("");
+        paint.base.setAttribute("d", paint.filled);
+        paint.front.replaceChildren();
+        paint.visited = visited;
+        paint.complete = false;
+        return;
+      }
+      if (visited === paint.visited) return;
       const stepSize = Math.ceil((visited - paint.visited) / 3);
       const steps = [];
       paint.base.setAttribute("d", paint.filled);
@@ -1076,18 +1167,20 @@
       return { origin, dx: normalX * sign, dy: normalY * sign };
     }
 
-    function spreadAcrossBorder(code, border) {
-      const { origin, dx, dy } = borderEntry(code, border);
-      seedDistrictInfection(code, origin);
-
+    function paintSpreadArrow({ code, from, border }) {
+      const origin = regionCenter(regions.get(code));
+      const source = regionCenter(regions.get(from));
+      const length = Math.hypot(origin.x - source.x, origin.y - source.y) || 1;
+      const { origin: entry, dx, dy } = border ? borderEntry(code, border) :
+        { origin, dx: (origin.x - source.x) / length, dy: (origin.y - source.y) / length };
       const scale = svg.getScreenCTM()?.a;
       if (!scale || scale <= 0) return;
       const halfLength = 14 / scale;
       const head = 6 / scale;
-      const tipX = origin.x + dx * halfLength;
-      const tipY = origin.y + dy * halfLength;
-      const tailX = origin.x - dx * halfLength;
-      const tailY = origin.y - dy * halfLength;
+      const tipX = entry.x + dx * halfLength;
+      const tipY = entry.y + dy * halfLength;
+      const tailX = entry.x - dx * halfLength;
+      const tailY = entry.y - dy * halfLength;
       const wingX = tipX - dx * head;
       const wingY = tipY - dy * head;
       const arrow = svgElement("path", {
@@ -1101,26 +1194,49 @@
     }
 
     function paintInfections() {
-      for (const [code, infection] of districtInfections) paintDistrictInfection(code, infection);
+      for (const [code, paint] of infectionPaint) {
+        if (game?.districts.get(code).infected) continue;
+        paint.clip.remove();
+        paint.overlay.remove();
+        paint.marker.remove();
+        infectionPaint.delete(code);
+      }
+      if (game) {
+        const entryBorders = new Map(game.transmissions.map(({ code, border }) => [code, border]));
+        for (const [code, district] of game.districts) {
+          if (!district.infected) continue;
+          const border = entryBorders.get(code);
+          const origin = infectionPaint.has(code) ? null :
+            border ? borderEntry(code, border).origin : regionCenter(regions.get(code));
+          paintDistrictInfection(code, district, origin);
+        }
+      }
       paintInfectionDetails();
     }
 
     function paintInfectionDetails() {
-      updateInfectButton();
-      if (!districtView) {
-        let nationalCount = 0;
-        for (const { count } of districtInfections.values()) nationalCount += count;
-        if (!selection) {
-          paintInfectionStats(nationalCount, nationalPopulation, get("infected-total"), get("infection-rate"));
-          return;
+      const totals = game?.totals() ?? { healthy: nationalPopulation, infected: 0, removed: 0 };
+      const current = totals.healthy + totals.infected;
+      paintInfectionStats(totals.infected, current, get("national-infected-total"), get("national-infection-rate"));
+      get("national-healthy").textContent = formatPeople(totals.healthy);
+      let count = totals.infected;
+      let population = current;
+      if (selection) {
+        count = 0;
+        population = game ? 0 : regionPopulation(selection.code);
+        if (game) {
+          for (const code of districtsByProvince.get(selection.code) ?? [selection.code]) {
+            const { healthy, infected } = game.districts.get(code);
+            count += infected;
+            population += healthy + infected;
+          }
         }
-        paintInfectionStats(nationalCount, nationalPopulation, get("national-infected-total"), get("national-infection-rate"));
       }
-      if (!selection) return;
-      const count = infectionCount(selection.code);
-      const population = regionPopulation(selection.code);
+      get("population-total").textContent = formatPeople(population);
       paintInfectionStats(count, population, get("infected-total"), get("infection-rate"));
     }
+
+    const formatPeople = (count) => populationFormatter.format(count) + "명";
 
     function paintInfectionStats(count, population, totalDisplay, rateDisplay) {
       const total = populationFormatter.format(count) + "명";
@@ -1136,41 +1252,160 @@
       if (rateDisplay.textContent !== rate) rateDisplay.textContent = rate;
     }
 
-    function advanceInfections() {
-      infectionTick++;
-      const newInfections = new Map();
-      let changed = false;
-      let pending = false;
-      for (const [code, infection] of districtInfections) {
-        const { count, population, tier } = infection;
-        if (count < population) {
-          const growth = count * tier.growthRate * (1 - count / population) + infection.remainder;
-          const newCases = Math.floor(growth);
-          infection.count = Math.min(population, count + newCases);
-          infection.remainder = growth - newCases;
-          changed ||= infection.count !== count;
-          pending ||= infection.count < population;
-        }
+    const namedDistrict = (code) => fullName(regions.get(code));
+    const blockadeLabels = { open: "봉쇄 없음", closed: "전면 봉쇄", corridor: "지정 대피로 운영" };
 
-        // Check the updated count so the first neighbor is seeded on the threshold tick.
-        if (infection.count < Math.ceil(population * tier.spreadRatio)) continue;
-        for (const [neighbor, border] of districtNeighbors.get(code)) {
-          if (!canInfectDistrict(neighbor) || newInfections.has(neighbor)) continue;
-          pending = true;
-          if (infectionTick >= infection.nextSpreadTick) {
-            newInfections.set(neighbor, border);
-            infection.nextSpreadTick = infectionTick + tier.spreadInterval;
+    function defaultDistrict() {
+      if (!selection) return null;
+      const districts = districtsByProvince.get(selection.code);
+      return districts
+        ? districts.reduce((largest, code) => regionPopulation(code) > regionPopulation(largest) ? code : largest)
+        : selection.code;
+    }
+
+    function paintGameStatus() {
+      get("start-game").hidden = Boolean(game);
+      get("start-game").disabled = !selection;
+      const active = Boolean(game && !game.outcome);
+      get("pause-game").hidden = !active;
+      get("pause-game").textContent = timer === null ? "계속 진행" : "일시정지";
+      get("step-game").hidden = !active || timer !== null;
+      get("restart-game").hidden = !game?.outcome;
+      get("gamebar").dataset.outcome = game?.outcome ?? "";
+      get("game-status").textContent = !game
+        ? selection ? namedDistrict(defaultDistrict()) + "에 대응 본부를 둡니다." : "지도에서 대응 본부를 선택하세요."
+        : game.outcome === "won" ? "승리 · 전국 감염자 0명"
+        : game.outcome === "lost" ? "패배 · 전국 비감염 인구 0명"
+        : game.turn + "턴 · 본부 " + namedDistrict(headquarters) +
+          (game.outbreaks.some(({ confirmTurn }) => confirmTurn > game.turn) ? " · 초기 발병 기간" : "") +
+          (timer === null ? " · 일시정지" : "");
+    }
+
+    function setOptions(select, codes, label) {
+      select.replaceChildren(...codes.map((code) => new Option(label(code), code)));
+    }
+
+    function setCommandDistrict(code) {
+      commandCode = code;
+      if (game && code) {
+        const destinations = [...districtNeighbors.get(code).keys()].sort((a, b) =>
+          namedDistrict(a).localeCompare(namedDistrict(b), "ko"));
+        const district = game.districts.get(code);
+        setOptions(get("evacuation-destination"), destinations, (destination) =>
+          namedDistrict(destination) + (districtNeighbors.get(code).get(destination) ? "" : " · 해상"));
+        const route = game.orders.get(code)?.route ?? district.route;
+        if (route) get("evacuation-destination").value = route;
+      }
+      paintCommands();
+      paintResponseMap();
+    }
+
+    function paintCommands() {
+      get("command").hidden = !game || !commandCode;
+      if (!game || !commandCode) return;
+      const district = game.districts.get(commandCode);
+      const order = game.orders.get(commandCode);
+      const mode = blockadeLabels[district.mode] + (district.route ? " · " + namedDistrict(district.route) + " 방면" : "");
+      const pending = order ? " · 다음 턴 " + (order.mode === "open" ? "봉쇄 해제" : blockadeLabels[order.mode]) +
+        (order.route ? " (" + namedDistrict(order.route) + ")" : "") : "";
+      const suspected = game.isSuspected(commandCode) ? "감염 의심 · " : "";
+      get("command-status").textContent = suspected + mode + pending + " · 감염 " + formatPeople(district.infected) +
+        " · 비감염 " + formatPeople(district.healthy) + " · 자택 대기 " +
+        formatPeople(Math.round(district.healthy * district.shelter)) + " · 누적 대피 " + formatPeople(district.evacuated);
+
+      const unit = game.units[Number(get("command-unit").value) - 1];
+      const disabled = Boolean(game.outcome);
+      get("blockade").disabled = disabled || (order?.mode ?? district.mode) === "closed";
+      get("lift-blockade").disabled = disabled || (order?.mode ?? district.mode) === "open";
+      const route = get("evacuation-destination").value;
+      get("evacuation-destination").disabled = disabled || !route;
+      get("set-corridor").disabled = disabled || !route ||
+        ((order?.mode ?? district.mode) === "corridor" && (order?.route ?? district.route) === route);
+      const assigned = unit.order ? unit.order.code : unit.target;
+      get("deploy").disabled = disabled || assigned === commandCode;
+      get("deploy").textContent = "군대 투입 · " + game.travelTurns(unit, commandCode) + "턴 후 도착";
+      get("withdraw").disabled = disabled || !assigned;
+      get("command-unit").disabled = disabled;
+      get("unit-list").replaceChildren(...game.units.map((entry) => {
+        const item = document.createElement("li");
+        const queued = entry.order ? entry.order.code ? namedDistrict(entry.order.code) + " 투입 예약" : "철수 예약" : "";
+        const status = entry.target && entry.arrival > game.turn
+          ? namedDistrict(entry.target) + " 이동 중 · " + (entry.arrival - game.turn) + "턴 남음"
+          : namedDistrict(entry.location) + (entry.target && game.districts.get(entry.target).infected ? " 진압 중" : " 대기");
+        item.textContent = "제" + entry.id + "부대 · " + status + (queued ? " · " + queued : "");
+        return item;
+      }));
+    }
+
+    function paintResponseMap() {
+      const overlay = document.createDocumentFragment();
+      if (game) {
+        const addMarker = (code, color) => {
+          const { x, y } = regionCenter(regions.get(code));
+          overlay.append(svgElement("line", { x1: x, y1: y, x2: x + .01, y2: y, stroke: color, class: "response-marker" }));
+        };
+        for (const [code, district] of game.districts) {
+          const region = regions.get(code);
+          if (district.mode !== "open") {
+            overlay.append(svgElement("path", { d: region.path, class: "blockade-outline" }));
           }
-          break;
+          if (district.route) {
+            const start = regionCenter(region);
+            const end = regionCenter(regions.get(district.route));
+            overlay.append(svgElement("line", {
+              x1: start.x, y1: start.y, x2: end.x, y2: end.y,
+              class: "evacuation-route", "marker-end": "url(#route-arrow)",
+            }));
+          }
+          if (game.isSuspected(code)) addMarker(code, "#ffba73");
         }
+        if (!game.isSuspected(headquarters) && !game.districts.get(headquarters).infected) addMarker(headquarters, "#8ce6e2");
       }
-      // Seeds begin their own growth on the following tick.
-      for (const [code, border] of newInfections) spreadAcrossBorder(code, border);
-      if (changed || newInfections.size) paintInfections();
-      if (!pending) {
-        clearInterval(infectionTimer);
-        infectionTimer = undefined;
+      responseMap.replaceChildren(overlay);
+    }
+
+    function paintNews() {
+      const headlines = {
+        suspected: "감염 의심 신고", confirmed: "감염 확인", evacuation: "주민 대피 시작",
+        closed: "전면 봉쇄", corridor: "지정 대피로 운영", open: "봉쇄 해제",
+        arrival: "대응 부대 도착", cleared: "감염자 진압 완료",
+      };
+      const list = get("news-items");
+      get("news-empty").hidden = Boolean(game.news.length);
+      for (const event of game.news.slice(visibleNews)) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        const turn = document.createElement("time");
+        const title = document.createElement("span");
+        button.type = "button";
+        turn.textContent = event.turn + "턴";
+        title.textContent = namedDistrict(event.code) + " · " + headlines[event.type] +
+          (event.destination ? " · " + namedDistrict(event.destination) + " 방면" : "");
+        button.append(turn, title);
+        button.addEventListener("click", () => {
+          selectRegion(regions.get(event.code), true);
+          get("command-title").focus();
+        });
+        item.append(button);
+        list.prepend(item);
       }
+      visibleNews = game.news.length;
+    }
+
+    function advanceGame() {
+      game.advance();
+      if (game.outcome) stopTimer();
+      paintGameStatus();
+      paintInfections();
+      for (const transmission of game.transmissions) paintSpreadArrow(transmission);
+      paintCommands();
+      paintResponseMap();
+      paintNews();
+    }
+
+    function stopTimer() {
+      clearInterval(timer);
+      timer = null;
     }
 
     function paintSelection() {
@@ -1187,17 +1422,14 @@
     function paintSidebar() {
       const showNational = !districtView && !selection;
       const showPopulation = showNational || Boolean(selection);
-      get("national-stats").hidden = districtView || showNational;
+      get("national-stats").hidden = !game;
       get("selection-title").textContent = showNational ? "전국 인구" : "지역 인구";
       get("selection").textContent = showNational ? "대한민국" : selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
-      get("population").hidden = !showPopulation;
-      get("population-source").hidden = !showPopulation;
+      get("region-details").hidden = !showPopulation;
+      get("population-label").textContent = game ? "현재 지역 인구 · 대피 및 진압 반영" : "주민등록 거주자";
+      get("local-infection-stats").hidden = !game || !selection;
       get("actions").hidden = !selection;
       paintInfectionDetails();
-      if (showPopulation) {
-        const total = showNational ? nationalPopulation : regionPopulation(selection.code);
-        get("population-total").textContent = Number.isSafeInteger(total) ? populationFormatter.format(total) + "명" : "공개 자료 없음";
-      }
       get("population-note").hidden = true;
       if (selection) {
         const provinceSelected = provinces.has(selection.code);
@@ -1210,15 +1442,12 @@
     function selectRegion(region, focusMap = false, point = null) {
       selection = region;
       paintSelection();
+      paintGameStatus();
+      refreshDistrictPicker();
       tooltip.hidden = true;
       mapPlaceName.textContent = region ? fullName(region) : "";
       pinPoint = point;
-      if (region && !pinPoint) {
-        const [left, top, right, bottom] = region.bounds;
-        const inside = provinces.has(region.code) ? null : districtLabelPoint(region);
-        pinPoint = inside ?? new DOMPoint((left + right) / 2, (top + bottom) / 2);
-      }
-      selectionPoint = pinPoint;
+      if (region && !pinPoint) pinPoint = regionCenter(region);
       if (focusMap && region) setView(fit(region.bounds, 36, 1.4));
       else positionPin();
       scheduleDistrictLabels();
@@ -1232,14 +1461,74 @@
     get("zoom-in").addEventListener("click", () => zoom(0.72));
     get("zoom-out").addEventListener("click", () => zoom(1 / 0.72));
     get("reset-view").addEventListener("click", () => setView(homeView));
-    infectButton.addEventListener("click", () => {
-      const code = selectedDistrictForInfection();
-      if (code === null || !canInfectDistrict(code)) return;
-      seedDistrictInfection(code, selectionPoint, true);
-      closeMapPlace();
-      paintInfections();
+    function refreshDistrictPicker() {
+      const districts = districtsByProvince.get(selection?.code);
+      get("district-picker").hidden = !districts;
+      if (districts) {
+        const options = [...districts].sort((a, b) => regions.get(a).name.localeCompare(regions.get(b).name, "ko"));
+        setOptions(get("command-district"), options, (code) => regions.get(code).name);
+        get("command-district").value = defaultDistrict();
+      }
+      setCommandDistrict(defaultDistrict());
+    }
+
+    get("start-game").addEventListener("click", () => {
+      if (game || !selection) return;
+      headquarters = defaultDistrict();
       districtNeighbors ??= findDistrictNeighbors();
-      infectionTimer ??= setInterval(advanceInfections, infectionInterval);
+      game = new ContainmentGame(data.districts, populationData.districts, districtNeighbors, headquarters);
+      timer = setInterval(advanceGame, turnDuration);
+      get("news").hidden = false;
+      paintNews();
+      paintSidebar();
+      refreshDistrictPicker();
+      paintGameStatus();
+      get("pause-game").focus();
+    });
+    get("pause-game").addEventListener("click", () => {
+      if (timer === null) timer = setInterval(advanceGame, turnDuration);
+      else stopTimer();
+      paintGameStatus();
+    });
+    get("step-game").addEventListener("click", () => {
+      if (game && !game.outcome && timer === null) advanceGame();
+    });
+    get("restart-game").addEventListener("click", () => {
+      if (!game?.outcome) return;
+      game = null;
+      headquarters = null;
+      visibleNews = 0;
+      get("news").hidden = true;
+      get("news-items").replaceChildren();
+      spreadArrows.replaceChildren();
+      paintInfections();
+      selectRegion(null);
+      setView(homeView);
+      paths.get(keyboardRegion.provinces).focus();
+    });
+    get("command-district").addEventListener("change", (event) => {
+      setCommandDistrict(event.target.value);
+      const region = regions.get(commandCode);
+      pinPoint = regionCenter(region);
+      mapPlaceName.textContent = namedDistrict(commandCode);
+      positionPin();
+      scheduleDistrictLabels();
+    });
+    get("command-unit").addEventListener("change", paintCommands);
+    get("evacuation-destination").addEventListener("change", paintCommands);
+    for (const [id, mode] of [["blockade", "closed"], ["set-corridor", "corridor"], ["lift-blockade", "open"]]) {
+      get(id).addEventListener("click", () => {
+        game.queueBlockade(commandCode, mode, get("evacuation-destination").value);
+        paintCommands();
+      });
+    }
+    get("deploy").addEventListener("click", () => {
+      game.queueDeployment(Number(get("command-unit").value), commandCode);
+      paintCommands();
+    });
+    get("withdraw").addEventListener("click", () => {
+      game.queueWithdrawal(Number(get("command-unit").value));
+      paintCommands();
     });
     function closeMapPlace() {
       pinPoint = null;
