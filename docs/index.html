@@ -520,11 +520,12 @@
       get("zoom-out").disabled = span >= maxSpan - 1;
     }
 
-    function zoom(factor) {
+    function zoom(factor, anchor) {
       const span = Math.max(view[2], view[3]);
       const scale = Math.min(maxSpan, Math.max(20, span * factor)) / span;
       const [x, y, width, height] = view;
-      setView([x + width * (1 - scale) / 2, y + height * (1 - scale) / 2, width * scale, height * scale]);
+      const { x: anchorX, y: anchorY } = anchor ?? { x: x + width / 2, y: y + height / 2 };
+      setView([anchorX + (x - anchorX) * scale, anchorY + (y - anchorY) * scale, width * scale, height * scale]);
       tooltip.hidden = true;
     }
 
@@ -662,6 +663,17 @@
       const button = event.target.closest("button[data-code]");
       if (button) selectRegion(regions.get(button.dataset.code), true);
     });
+    svg.addEventListener("wheel", (event) => {
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
+      if (event.ctrlKey || event.metaKey || event.deltaY === 0) return;
+      event.preventDefault();
+      if (drag) return;
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const anchor = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      const delta = Math.max(-100, Math.min(100, event.deltaY * unit));
+      zoom(Math.pow(0.72, -delta / 100), anchor);
+    }, { passive: false });
     svg.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary || event.button !== 0) return;
       const matrix = svg.getScreenCTM();
