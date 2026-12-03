@@ -50,12 +50,13 @@
     .mode button[aria-pressed="true"] { color: #17200e; background: var(--accent); }
     .map-stage {
       position: relative;
+      overflow: hidden;
       height: clamp(470px, 63vh, 700px);
       background: radial-gradient(ellipse at 52% 48%, #23302988, transparent 76%),
         repeating-linear-gradient(0deg, #53655b25 0 1px, transparent 1px 34px),
         repeating-linear-gradient(90deg, #53655b25 0 1px, transparent 1px 34px), #151d19;
     }
-    svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
+    #map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
     svg.dragging, svg.dragging .region { cursor: grabbing; }
     .region { fill: #35483a; fill-rule: evenodd; stroke: #809383; stroke-opacity: .65; stroke-width: .72; vector-effect: non-scaling-stroke; cursor: pointer; }
     .region.alternate { fill: #415343; }
@@ -72,6 +73,25 @@
     .north { position: absolute; left: 16px; top: 14px; color: #b9c7b6; pointer-events: none; font-size: .72rem; text-align: center; }
     .north::after { content: ""; display: block; margin: 7px auto 0; width: 12px; height: 18px; background: #b9c7b6; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
     .tooltip { position: absolute; max-width: calc(100% - 20px); background: #101711; border: 1px solid #586e53; border-radius: 5px; color: var(--ink); padding: 5px 9px; font-size: .84rem; pointer-events: none; z-index: 1; }
+    .map-place {
+      position: absolute;
+      z-index: 2;
+      width: 0;
+      height: 0;
+      color: var(--accent);
+      pointer-events: none;
+    }
+    .map-pin { position: absolute; bottom: 0; left: -12px; width: 24px; height: 34px; overflow: visible; filter: drop-shadow(0 1px 2px #000a); }
+    .map-place p {
+      position: absolute;
+      bottom: 15px;
+      left: 17px;
+      width: max-content;
+      font-size: .95rem;
+      font-weight: 750;
+      text-shadow: -1px -1px 2px #101711, 1px -1px 2px #101711, -1px 1px 2px #101711, 1px 1px 2px #101711;
+    }
+    .map-place.label-left p { right: 17px; left: auto; }
     .map-foot { padding: 10px 14px; font-size: .78rem; color: var(--muted); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 42px; }
     .map-foot span { display: inline-flex; gap: 6px; align-items: center; }
     .map-foot i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
@@ -147,6 +167,13 @@
           </svg>
           <div class="north" aria-hidden="true">N</div>
           <div id="tooltip" class="tooltip" aria-hidden="true" hidden></div>
+          <div id="map-place" class="map-place" aria-hidden="true" hidden>
+            <svg class="map-pin" viewBox="0 0 24 34">
+              <path d="M12 33C10 27 1 19 1 12a11 11 0 1 1 22 0c0 7-9 15-11 21Z" fill="currentColor" stroke="#182318" stroke-width="1.5"/>
+              <circle cx="12" cy="12" r="4.5" fill="#455626"/>
+            </svg>
+            <p id="map-place-name"></p>
+          </div>
           <div class="map-tools" role="group" aria-label="지도 확대와 이동">
             <button type="button" id="zoom-in" aria-label="지도 확대" title="지도 확대">+</button>
             <button type="button" id="zoom-out" aria-label="지도 축소" title="지도 축소">−</button>
@@ -154,7 +181,7 @@
           </div>
         </div>
         <div class="map-foot">
-          <span>드래그로 이동 · +/−로 확대·축소</span>
+          <span>드래그로 이동 · 마우스 휠 또는 +/−로 확대·축소</span>
           <span><i></i>선택한 지역</span>
         </div>
       </section>
@@ -469,6 +496,8 @@
     const search = get("search");
     const filter = get("province");
     const tooltip = get("tooltip");
+    const mapPlace = get("map-place");
+    const mapPlaceName = get("map-place-name");
     const ns = "http://www.w3.org/2000/svg";
     const provinces = new Map(data.provinces.map((region) => [region.code, region]));
     const provinceOrder = new Map(data.provinces.map((region, index) => [region.code, index]));
@@ -476,6 +505,7 @@
     const paths = new Map();
     let mode = "districts";
     let selection = null;
+    let pinPoint = null;
     let view;
     let drag = null;
     let moved = false;
@@ -511,6 +541,23 @@
     const homeView = fit(countryBounds, 24, 1.14);
     const maxSpan = Math.max(homeView[2], homeView[3]) * 2;
 
+    function positionPin() {
+      const matrix = svg.getScreenCTM();
+      if (!pinPoint || !matrix) {
+        mapPlace.hidden = true;
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      const point = pinPoint.matrixTransform(matrix);
+      const x = point.x - rect.left;
+      const y = point.y - rect.top;
+      mapPlace.hidden = x < 0 || x > rect.width || y < 0 || y > rect.height;
+      if (mapPlace.hidden) return;
+      mapPlace.style.left = x + "px";
+      mapPlace.style.top = y + "px";
+      mapPlace.classList.toggle("label-left", x > rect.width / 2 && x + 17 + mapPlaceName.offsetWidth > rect.width);
+    }
+
     function setView(next) {
       view = next;
       svg.setAttribute("viewBox", view.join(" "));
@@ -518,6 +565,7 @@
       labelLayer.style.display = span < 240 ? "none" : "";
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
+      positionPin();
     }
 
     function zoom(factor, anchor) {
@@ -578,10 +626,18 @@
       }
     }
 
-    function selectRegion(region, focusMap = false) {
+    function selectRegion(region, focusMap = false, point = null) {
       selection = region;
       paintSelection();
+      tooltip.hidden = true;
+      mapPlaceName.textContent = region ? fullName(region) : "";
+      pinPoint = point;
+      if (region && !pinPoint) {
+        const [left, top, right, bottom] = region.bounds;
+        pinPoint = new DOMPoint((left + right) / 2, (top + bottom) / 2);
+      }
       if (focusMap && region) setView(fit(region.bounds, 36, 1.4));
+      else positionPin();
       document.dispatchEvent(new CustomEvent("regionchange", {
         detail: region ? { code: region.code, name: fullName(region), provinceCode: region.province, level: mode } : null
       }));
@@ -650,6 +706,14 @@
     get("zoom-in").addEventListener("click", () => zoom(0.72));
     get("zoom-out").addEventListener("click", () => zoom(1 / 0.72));
     get("reset-view").addEventListener("click", () => setView(homeView));
+    function closeMapPlace() {
+      pinPoint = null;
+      positionPin();
+    }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && pinPoint) closeMapPlace();
+    });
+    new ResizeObserver(positionPin).observe(stage);
     get("clear").addEventListener("click", () => {
       selectRegion(null);
       search.focus();
@@ -697,7 +761,7 @@
         return;
       }
       const region = regions.get(event.target.dataset.code);
-      tooltip.hidden = !region || event.pointerType === "touch";
+      tooltip.hidden = !region || event.pointerType === "touch" || (!mapPlace.hidden && region === selection);
       if (tooltip.hidden) return;
       tooltip.textContent = fullName(region);
       const rect = stage.getBoundingClientRect();
@@ -720,7 +784,12 @@
     svg.addEventListener("click", (event) => {
       if (moved) return;
       const region = regions.get(event.target.dataset.code);
-      if (region) selectRegion(region);
+      const matrix = svg.getScreenCTM();
+      if (region && matrix) {
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+        selectRegion(region, false, point);
+      }
+      else closeMapPlace();
     });
     drawMap();
     refreshResults();
