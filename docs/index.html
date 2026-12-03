@@ -62,7 +62,10 @@
     .region.alternate { fill: #415343; }
     .region.dimmed { opacity: .35; pointer-events: none; }
     .region.matched { fill: #687843; }
-    .region:hover, .region.active { fill: var(--accent); stroke: #f1ffc7; stroke-opacity: 1; }
+    @media (hover: hover) {
+      #map:not(.dragging) .region:not(.active):hover { fill: #a4b957; stroke: #d0dc9e; stroke-opacity: 1; }
+    }
+    .region.active { fill: var(--accent); stroke: #f1ffc7; stroke-opacity: 1; }
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
     .map-label.sea { fill: #9eaeb0; stroke: none; font-size: 12px; font-weight: 500; letter-spacing: .22em; }
@@ -84,14 +87,19 @@
     .map-pin { position: absolute; bottom: 0; left: -12px; width: 24px; height: 34px; overflow: visible; filter: drop-shadow(0 1px 2px #000a); }
     .map-place p {
       position: absolute;
-      bottom: 15px;
-      left: 17px;
+      top: var(--pin-label-top);
+      left: var(--pin-label-left);
       width: max-content;
+      max-width: min(75vw, 220px);
+      padding: 4px 8px;
+      border: 1px solid #586e53;
+      border-radius: 6px;
+      background: #101711;
       font-size: .95rem;
       font-weight: 750;
-      text-shadow: -1px -1px 2px #101711, 1px -1px 2px #101711, -1px 1px 2px #101711, 1px 1px 2px #101711;
+      overflow-wrap: anywhere;
     }
-    .map-place.label-left p { right: 17px; left: auto; }
+    .map-place.pin-below .map-pin { bottom: auto; top: 0; transform: rotate(180deg); }
     .map-foot { padding: 10px 14px; font-size: .78rem; color: var(--muted); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 42px; }
     .map-foot span { display: inline-flex; gap: 6px; align-items: center; }
     .map-foot i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
@@ -555,7 +563,14 @@
       if (mapPlace.hidden) return;
       mapPlace.style.left = x + "px";
       mapPlace.style.top = y + "px";
-      mapPlace.classList.toggle("label-left", x > rect.width / 2 && x + 17 + mapPlaceName.offsetWidth > rect.width);
+      const labelWidth = mapPlaceName.offsetWidth;
+      const labelHeight = mapPlaceName.offsetHeight;
+      const labelLeft = x + 17 + labelWidth <= rect.width - 4 ? x + 17 : x - 17 - labelWidth;
+      const pinBelow = y < 34;
+      const labelTop = pinBelow ? y + 12 : y - 16 - labelHeight / 2;
+      mapPlace.style.setProperty("--pin-label-left", Math.max(4, labelLeft) - x + "px");
+      mapPlace.style.setProperty("--pin-label-top", Math.min(Math.max(4, labelTop), rect.height - labelHeight - 4) - y + "px");
+      mapPlace.classList.toggle("pin-below", pinBelow);
     }
 
     function setView(next) {
@@ -725,7 +740,12 @@
     });
     results.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-code]");
-      if (button) selectRegion(regions.get(button.dataset.code), true);
+      if (!button) return;
+      selectRegion(regions.get(button.dataset.code), true);
+      const pin = mapPlace.getBoundingClientRect();
+      if (pin.top < 38 || pin.bottom > window.innerHeight - 38) {
+        stage.scrollIntoView({ block: "center" });
+      }
     });
     svg.addEventListener("wheel", (event) => {
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
@@ -761,7 +781,7 @@
         return;
       }
       const region = regions.get(event.target.dataset.code);
-      tooltip.hidden = !region || event.pointerType === "touch" || (!mapPlace.hidden && region === selection);
+      tooltip.hidden = !region || event.pointerType === "touch" || !mapPlace.hidden;
       if (tooltip.hidden) return;
       tooltip.textContent = fullName(region);
       const rect = stage.getBoundingClientRect();
