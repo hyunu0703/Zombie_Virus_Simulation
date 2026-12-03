@@ -73,8 +73,13 @@
     .province-region.active { fill-opacity: .78; }
     .district-view .region.within-selection { fill: #a4b957; }
     #map:not(.district-view) #areas { pointer-events: none; }
-    #infection-fills, #spread-arrows { pointer-events: none; }
+    #infection-fills, #infection-origins, #spread-arrows { pointer-events: none; }
     #infection-fills { fill: var(--infection); fill-rule: evenodd; }
+    .infection-seed-fill { transition: r .55s ease-out; }
+    .infection-origin {
+      fill: var(--infection-text); stroke: var(--infection-text); stroke-width: 6;
+      vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px #241615);
+    }
     .infection-front { animation: infection-reveal .65s ease-out both; }
     .infection-front-step { animation-duration: .28s; }
     .infection-front-step:nth-child(2) { animation-delay: .14s; }
@@ -88,6 +93,7 @@
     @keyframes spread-arrow { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       .infection-front, .spread-arrow { animation: none; }
+      .infection-seed-fill { transition: none; }
     }
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
@@ -202,6 +208,7 @@
             <g id="outlines"></g>
             <g id="labels"></g>
             <g id="district-labels" aria-hidden="true"></g>
+            <g id="infection-origins" aria-hidden="true"></g>
             <g id="spread-arrows" aria-hidden="true"></g>
           </svg>
           <div class="north" aria-hidden="true">N</div>
@@ -589,6 +596,7 @@
     const provinceAreaLayer = get("province-areas");
     const infectionClips = get("infection-clips");
     const infectionFills = get("infection-fills");
+    const infectionOrigins = get("infection-origins");
     const spreadArrows = get("spread-arrows");
     const outlineLayer = get("outlines");
     const labelLayer = get("labels");
@@ -797,6 +805,7 @@
       provinceAreaLayer.replaceChildren();
       infectionClips.replaceChildren();
       infectionFills.replaceChildren();
+      infectionOrigins.replaceChildren();
       infectionPaint.clear();
       outlineLayer.replaceChildren();
       labelLayer.replaceChildren();
@@ -858,7 +867,7 @@
       return !districtInfections.has(code) && populationData.districts[code] > 0;
     }
 
-    function seedDistrictInfection(code, origin) {
+    function seedDistrictInfection(code, origin, showOrigin = false) {
       const population = populationData.districts[code];
       const tier = infectionTiers.find(({ populationLimit }) => population < populationLimit);
       districtInfections.set(code, {
@@ -868,6 +877,7 @@
         population,
         tier,
         origin,
+        showOrigin,
       });
     }
 
@@ -917,8 +927,13 @@
     }
 
     function infectionRoute(region, origin) {
-      const [left, top, right, bottom] = region.bounds;
-      const size = Math.max(right - left, bottom - top) / infectionGridResolution;
+      const [boundLeft, boundTop, right, bottom] = region.bounds;
+      const size = Math.max(right - boundLeft, bottom - boundTop) / infectionGridResolution;
+      // Anchor the first cell on the actual seed so the initial fill can grow inside it.
+      const originLeft = origin.x - size / 2;
+      const originTop = origin.y - size / 2;
+      const left = originLeft - Math.ceil((originLeft - boundLeft) / size) * size;
+      const top = originTop - Math.ceil((originTop - boundTop) / size) * size;
       const columns = Math.max(1, Math.ceil((right - left) / size));
       const rows = Math.max(1, Math.ceil((bottom - top) / size));
       const edgesX = Array.from({ length: columns + 1 }, (_, index) => (left + index * size).toFixed(3));
@@ -975,12 +990,13 @@
           times[neighbor] = arrival;
         }
       }
-      return { shapes, landArrivals };
+      return { shapes, landArrivals, size };
     }
 
     function paintDistrictInfection(code, infection) {
       const region = regions.get(code);
-      const complete = infection.count >= infection.population;
+      const progress = infection.count / infection.population;
+      const complete = progress >= 1;
       let paint = infectionPaint.get(code);
       if (!paint) {
         const clipId = "infection-clip-" + code;
@@ -992,10 +1008,21 @@
         const front = svgElement("g", {});
         overlay.append(base, front);
         infectionFills.append(overlay);
-        paint = { base, front, route: complete ? null : infectionRoute(region, infection.origin), visited: 0, filled: "", complete: false };
+        paint = {
+          base, front, route: complete ? null : infectionRoute(region, infection.origin),
+          visited: 0, filled: "", complete: false,
+        };
+        if (infection.showOrigin && progress < 0.02) {
+          const { x: cx, y: cy } = infection.origin;
+          paint.seedFill = svgElement("circle", { cx, cy, r: 0, class: "infection-seed-fill" });
+          paint.marker = svgElement("circle", { cx, cy, r: 0.1, class: "infection-origin" });
+          overlay.append(paint.seedFill);
+          infectionOrigins.append(paint.marker);
+        }
         infectionPaint.set(code, paint);
       }
       if (paint.complete) return;
+      if (progress >= 0.02) paint.marker?.remove();
       if (complete) {
         paint.base.setAttribute("d", paint.filled);
         paint.front.replaceChildren(svgElement("path", { d: region.path, class: "infection-front" }));
@@ -1004,9 +1031,13 @@
         paint.complete = true;
         return;
       }
-      const { shapes, landArrivals } = paint.route;
-      const progress = infection.count / infection.population;
-      const landCount = Math.max(1, Math.floor(progress * landArrivals.length));
+      const { shapes, landArrivals, size } = paint.route;
+      const cellProgress = progress * landArrivals.length;
+      if (paint.seedFill && cellProgress < 1) {
+        paint.seedFill.setAttribute("r", size / 2 * Math.sqrt(cellProgress));
+        return;
+      }
+      const landCount = Math.max(1, Math.floor(cellProgress));
       const visited = landArrivals[landCount - 1] ?? 1;
       if (visited <= paint.visited) return;
       const stepSize = Math.ceil((visited - paint.visited) / 3);
@@ -1204,7 +1235,8 @@
     infectButton.addEventListener("click", () => {
       const code = selectedDistrictForInfection();
       if (code === null || !canInfectDistrict(code)) return;
-      seedDistrictInfection(code, selectionPoint);
+      seedDistrictInfection(code, selectionPoint, true);
+      closeMapPlace();
       paintInfections();
       districtNeighbors ??= findDistrictNeighbors();
       infectionTimer ??= setInterval(advanceInfections, infectionInterval);
