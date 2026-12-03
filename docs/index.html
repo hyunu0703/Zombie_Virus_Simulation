@@ -15,6 +15,8 @@
       --ink: #eef2e7;
       --muted: #a6b1a3;
       --accent: #d9f477;
+      --infection: #c64246;
+      --infection-text: #ff9692;
       font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
       background: var(--base);
       color: var(--ink);
@@ -60,12 +62,13 @@
     .region:focus { outline: none; }
     .region:focus-visible { stroke: var(--accent); stroke-width: 2; stroke-opacity: 1; }
     @media (hover: hover) {
-      #map:not(.dragging) .region:not(.active):hover { fill: #a4b957; stroke: #d0dc9e; stroke-opacity: 1; }
+      #map:not(.dragging) .region:not(.active, .infected):hover { fill: #a4b957; stroke: #d0dc9e; stroke-opacity: 1; }
     }
     .region.active { fill: var(--accent); stroke: #f1ffc7; stroke-opacity: 1; }
     .province-region { fill: transparent; stroke: transparent; }
     .province-region.active { fill-opacity: .78; }
-    .district-view .region.within-selection { fill: #a4b957; }
+    .district-view .region.within-selection:not(.infected) { fill: #a4b957; }
+    .region.infected { fill: var(--infection); fill-opacity: 1; }
     #map:not(.district-view) #areas { pointer-events: none; }
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
@@ -106,6 +109,7 @@
     .map-foot { padding: 10px 14px; font-size: .78rem; color: var(--muted); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 42px; }
     .map-foot span { display: inline-flex; gap: 6px; align-items: center; }
     .map-foot i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
+    .map-foot .infection-key { background: var(--infection); }
     .sidebar { align-self: start; background: var(--panel); }
     .selection { padding: 18px 16px; }
     .selection h2 { margin-bottom: 10px; }
@@ -114,11 +118,16 @@
     .population p { color: var(--muted); font-size: .8rem; }
     .population strong { display: block; margin-block: 3px 6px; color: var(--accent); font-size: clamp(1.4rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
     .population-note { margin-top: 6px; }
+    .population .infection-count { margin-top: 10px; }
+    .population .infection-count strong { color: var(--infection-text); margin-bottom: 0; }
     .selection .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
     .selection a, .selection button { font-size: .8rem; }
     .selection a { color: var(--accent); }
     #population-source { display: inline-block; margin-top: 10px; }
     .selection button { border: 0; padding: 6px 1px; background: transparent; color: var(--muted); }
+    #infect { width: 100%; padding: 9px 10px; margin-top: 14px; color: var(--infection-text); background: #352021; border: 1px solid #a75050; border-radius: 7px; font-weight: 700; }
+    #infect:hover:not(:disabled) { background: #4b2829; }
+    #infect:disabled { opacity: .5; cursor: default; }
     .credits { display: flex; flex-wrap: wrap; gap: 6px 15px; color: var(--muted); padding-block: 14px 22px; font-size: .78rem; }
     @media (max-width: 850px) {
       .shell { width: min(100% - 36px, 1376px); }
@@ -180,6 +189,7 @@
         <div class="map-foot">
           <span>드래그로 이동 · 마우스 휠 또는 +/−로 확대·축소</span>
           <span><i></i>선택한 지역</span>
+          <span><i class="infection-key"></i>감염자 발생 지역</span>
         </div>
       </section>
       <aside class="sidebar" aria-labelledby="selection-title">
@@ -192,9 +202,14 @@
               <strong id="population-total"></strong>
               <p id="population-period"></p>
               <p id="population-note" class="population-note" hidden>행정동 통계를 개편 전 지도 경계로 합산했습니다.</p>
+              <div class="infection-count">
+                <p>감염자 수</p>
+                <strong id="infected-total"></strong>
+              </div>
             </div>
           </div>
           <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer" hidden>출처 · 행정안전부 주민등록 인구통계</a>
+          <button id="infect" type="button" hidden disabled>좀비 바이러스 퍼뜨리기</button>
           <div class="actions" id="actions" hidden>
             <a id="google-link" target="_blank" rel="noopener noreferrer">Google 지도에서 보기</a>
             <button id="clear" type="button">선택 해제</button>
@@ -541,12 +556,16 @@
     const provinceOrder = new Map(data.provinces.map((region, index) => [region.code, index]));
     const regions = new Map([...data.provinces, ...data.districts].map((region) => [region.code, region]));
     const provincePopulations = new Map();
+    const districtsByProvince = new Map(data.provinces.map(({ code }) => [code, []]));
     const regroupedProvinces = new Set();
     for (const district of data.districts) {
+      districtsByProvince.get(district.province).push(district.code);
       const total = provincePopulations.get(district.province) ?? 0;
       provincePopulations.set(district.province, total + populationData.districts[district.code]);
       if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
     }
+    const districtInfections = new Map();
+    const infectButton = get("infect");
     const paths = new Map();
     const districtLabelPoints = new Map();
     const labelMeasure = document.createElement("canvas").getContext("2d");
@@ -754,21 +773,40 @@
       }
     }
 
+    function infectionCount(code) {
+      const districts = districtsByProvince.get(code);
+      return districts
+        ? districts.reduce((total, district) => total + (districtInfections.get(district) ?? 0), 0)
+        : districtInfections.get(code) ?? 0;
+    }
+
+    function canInfectDistrict(code) {
+      return (districtInfections.get(code) ?? 0) < populationData.districts[code];
+    }
+
+    function selectedDistricts() {
+      return selection ? districtsByProvince.get(selection.code) ?? [selection.code] : [];
+    }
+
     function paintSelection() {
       const provinceSelected = selection && provinces.has(selection.code);
       for (const [code, path] of paths) {
         const active = code === selection?.code;
         path.classList.toggle("active", active);
         path.classList.toggle("within-selection", Boolean(provinceSelected && !active && regions.get(code).province === selection.code));
+        path.classList.toggle("infected", infectionCount(code) > 0);
         path.setAttribute("aria-pressed", String(active));
       }
       get("selection").textContent = selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
       get("population").hidden = !selection;
       get("population-source").hidden = !selection;
       get("actions").hidden = !selection;
+      infectButton.hidden = !selection;
+      infectButton.disabled = !selectedDistricts().some(canInfectDistrict);
       if (selection) {
         const total = provinceSelected ? provincePopulations.get(selection.code) : populationData.districts[selection.code];
         get("population-total").textContent = Number.isSafeInteger(total) ? populationFormatter.format(total) + "명" : "공개 자료 없음";
+        get("infected-total").textContent = populationFormatter.format(infectionCount(selection.code)) + "명";
         get("population-note").hidden = !(provinceSelected ? regroupedProvinces.has(selection.code) : populationData.regrouped.includes(selection.code));
         const query = encodeURIComponent(fullName(selection) + ", 대한민국");
         get("google-link").href = "https://www.google.com/maps/search/?api=1&query=" + query;
@@ -798,6 +836,12 @@
     get("zoom-in").addEventListener("click", () => zoom(0.72));
     get("zoom-out").addEventListener("click", () => zoom(1 / 0.72));
     get("reset-view").addEventListener("click", () => setView(homeView));
+    infectButton.addEventListener("click", () => {
+      for (const code of selectedDistricts()) {
+        if (canInfectDistrict(code)) districtInfections.set(code, infectionCount(code) + 1);
+      }
+      paintSelection();
+    });
     function closeMapPlace() {
       pinPoint = null;
       positionPin();
