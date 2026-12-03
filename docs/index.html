@@ -566,11 +566,18 @@
       provincePopulations.set(district.province, total + populationData.districts[district.code]);
       if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
     }
-    let districtInfections = new Map();
+    const districtInfections = new Map();
     let districtNeighbors;
     let infectionTimer;
-    const infectionInterval = 2000;
-    const spreadThreshold = 8;
+    let infectionTick = 0;
+    const infectionInterval = 1000;
+    const infectionTiers = [
+      { populationLimit: 5000, growthRate: 0.45, spreadRatio: 0.25, spreadInterval: 3 },
+      { populationLimit: 50000, growthRate: 0.8, spreadRatio: 0.18, spreadInterval: 2 },
+      { populationLimit: 500000, growthRate: 1.35, spreadRatio: 0.12, spreadInterval: 2 },
+      { populationLimit: 2000000, growthRate: 2.2, spreadRatio: 0.08, spreadInterval: 1 },
+      { populationLimit: Infinity, growthRate: 3.2, spreadRatio: 0.05, spreadInterval: 1 },
+    ];
     const infectButton = get("infect");
     const paths = new Map();
     const districtLabelPoints = new Map();
@@ -785,12 +792,24 @@
     function infectionCount(code) {
       const districts = districtsByProvince.get(code);
       return districts
-        ? districts.reduce((total, district) => total + (districtInfections.get(district) ?? 0), 0)
-        : districtInfections.get(code) ?? 0;
+        ? districts.reduce((total, district) => total + (districtInfections.get(district)?.count ?? 0), 0)
+        : districtInfections.get(code)?.count ?? 0;
     }
 
     function canInfectDistrict(code) {
-      return (districtInfections.get(code) ?? 0) < populationData.districts[code];
+      return !districtInfections.has(code) && populationData.districts[code] > 0;
+    }
+
+    function seedDistrictInfection(code) {
+      const population = populationData.districts[code];
+      const tier = infectionTiers.find(({ populationLimit }) => population < populationLimit);
+      districtInfections.set(code, {
+        count: 1,
+        remainder: 0,
+        nextSpreadTick: 0,
+        population,
+        tier,
+      });
     }
 
     function selectedDistrictForInfection() {
@@ -851,28 +870,37 @@
     }
 
     function advanceInfections() {
-      const next = new Map(districtInfections);
+      infectionTick++;
+      const newInfections = new Set();
       let changed = false;
-      // Read only the previous tick, so a new infection cannot spread again in the same tick.
-      for (const [code, count] of districtInfections) {
-        const population = populationData.districts[code];
-        const grown = Math.min(population, count + Math.ceil(count / 2));
-        if (grown > count) {
-          next.set(code, grown);
-          changed = true;
+      let pending = false;
+      for (const [code, infection] of districtInfections) {
+        const { count, population, tier } = infection;
+        if (count < population) {
+          const growth = count * tier.growthRate * (1 - count / population) + infection.remainder;
+          const newCases = Math.floor(growth);
+          infection.count = Math.min(population, count + newCases);
+          infection.remainder = growth - newCases;
+          changed ||= infection.count !== count;
+          pending ||= infection.count < population;
         }
-        if (count < Math.min(spreadThreshold, population)) continue;
+
+        // Check the updated count so the first neighbor is seeded on the threshold tick.
+        if (infection.count < Math.ceil(population * tier.spreadRatio)) continue;
         for (const neighbor of districtNeighbors.get(code)) {
-          if (!next.has(neighbor) && populationData.districts[neighbor] > 0) {
-            next.set(neighbor, 1);
-            changed = true;
+          if (!canInfectDistrict(neighbor) || newInfections.has(neighbor)) continue;
+          pending = true;
+          if (infectionTick >= infection.nextSpreadTick) {
+            newInfections.add(neighbor);
+            infection.nextSpreadTick = infectionTick + tier.spreadInterval;
           }
+          break;
         }
       }
-      if (changed) {
-        districtInfections = next;
-        paintInfections();
-      } else {
+      // Seeds begin their own growth on the following tick.
+      for (const code of newInfections) seedDistrictInfection(code);
+      if (changed || newInfections.size) paintInfections();
+      if (!pending) {
         clearInterval(infectionTimer);
         infectionTimer = undefined;
       }
@@ -926,7 +954,7 @@
     infectButton.addEventListener("click", () => {
       const code = selectedDistrictForInfection();
       if (code === null || !canInfectDistrict(code)) return;
-      districtInfections.set(code, infectionCount(code) + 1);
+      seedDistrictInfection(code);
       paintInfections();
       districtNeighbors ??= findDistrictNeighbors();
       infectionTimer ??= setInterval(advanceInfections, infectionInterval);
