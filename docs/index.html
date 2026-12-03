@@ -57,13 +57,19 @@
     svg.dragging, svg.dragging .region { cursor: grabbing; }
     .region { fill: #35483a; fill-rule: evenodd; stroke: #809383; stroke-opacity: .65; stroke-width: .72; vector-effect: non-scaling-stroke; cursor: pointer; }
     .region.alternate { fill: #415343; }
-    .region:focus-visible { outline: none; stroke: var(--accent); stroke-width: 2; stroke-opacity: 1; }
+    .region:focus { outline: none; }
+    .region:focus-visible { stroke: var(--accent); stroke-width: 2; stroke-opacity: 1; }
     @media (hover: hover) {
       #map:not(.dragging) .region:not(.active):hover { fill: #a4b957; stroke: #d0dc9e; stroke-opacity: 1; }
     }
     .region.active { fill: var(--accent); stroke: #f1ffc7; stroke-opacity: 1; }
+    .province-region { fill: transparent; stroke: transparent; }
+    .province-region.active { fill-opacity: .78; }
+    .district-view .region.within-selection { fill: #a4b957; }
+    #map:not(.district-view) #areas { pointer-events: none; }
     .province-outline { fill: none; stroke: #a8bca6; stroke-opacity: .76; stroke-width: 1.15; vector-effect: non-scaling-stroke; pointer-events: none; }
     .map-label { fill: #f5f8ef; stroke: #1b261b; stroke-width: .28em; stroke-linejoin: round; paint-order: stroke; font-size: 12px; font-weight: 720; pointer-events: none; }
+    .map-label.province { font-size: var(--province-label-size, 12px); }
     .map-label.sea { fill: #9eaeb0; stroke: none; font-size: 12px; font-weight: 500; letter-spacing: .22em; }
     .map-label.district { stroke-width: 3px; vector-effect: non-scaling-stroke; font-size: inherit; }
     .map-tools { display: grid; gap: 4px; position: absolute; right: 13px; bottom: 13px; }
@@ -151,6 +157,7 @@
         <div class="map-stage" id="map-stage">
           <svg id="map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="대한민국 행정구역 지도. 방향키로 지역을 이동하고 Enter로 선택하세요.">
             <g id="areas"></g>
+            <g id="province-areas"></g>
             <g id="outlines"></g>
             <g id="labels"></g>
             <g id="district-labels" aria-hidden="true"></g>
@@ -522,6 +529,7 @@
     const svg = get("map");
     const stage = get("map-stage");
     const areaLayer = get("areas");
+    const provinceAreaLayer = get("province-areas");
     const outlineLayer = get("outlines");
     const labelLayer = get("labels");
     const districtLabelLayer = get("district-labels");
@@ -531,13 +539,21 @@
     const ns = "http://www.w3.org/2000/svg";
     const provinces = new Map(data.provinces.map((region) => [region.code, region]));
     const provinceOrder = new Map(data.provinces.map((region, index) => [region.code, index]));
-    const regions = new Map(data.districts.map((region) => [region.code, region]));
+    const regions = new Map([...data.provinces, ...data.districts].map((region) => [region.code, region]));
+    const provincePopulations = new Map();
+    const regroupedProvinces = new Set();
+    for (const district of data.districts) {
+      const total = provincePopulations.get(district.province) ?? 0;
+      provincePopulations.set(district.province, total + populationData.districts[district.code]);
+      if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
+    }
     const paths = new Map();
     const districtLabelPoints = new Map();
     const labelMeasure = document.createElement("canvas").getContext("2d");
-    const districtZoomSpan = 240;
+    const districtZoomSpan = 140;
     let districtLabelFrame = 0;
-    let keyboardRegion = data.districts[0].code;
+    let districtView = false;
+    const keyboardRegion = { provinces: data.provinces[0].code, districts: data.districts[0].code };
     let selection = null;
     let pinPoint = null;
     let view;
@@ -573,7 +589,8 @@
     }
 
     const homeView = fit(countryBounds, 24, 1.14);
-    const maxSpan = Math.max(homeView[2], homeView[3]) * 2;
+    const homeSpan = Math.max(homeView[2], homeView[3]);
+    const maxSpan = homeSpan * 2;
 
     function positionPin() {
       const matrix = svg.getScreenCTM();
@@ -603,11 +620,26 @@
       view = next;
       svg.setAttribute("viewBox", view.join(" "));
       const span = Math.max(view[2], view[3]);
-      labelLayer.style.display = span < districtZoomSpan ? "none" : "";
+      districtView = span < districtZoomSpan;
+      svg.classList.toggle("district-view", districtView);
+      labelLayer.style.display = districtView ? "none" : "";
+      provinceAreaLayer.style.display = districtView ? "none" : "";
+      areaLayer.setAttribute("aria-hidden", String(!districtView));
+      paths.get(keyboardRegion.districts).setAttribute("tabindex", districtView ? "0" : "-1");
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
       positionPin();
+      resizeProvinceLabels();
       scheduleDistrictLabels();
+    }
+
+    function resizeProvinceLabels() {
+      const scale = svg.getScreenCTM()?.a;
+      if (districtView || !scale || scale <= 0) return;
+      const zoom = homeSpan / Math.max(view[2], view[3]);
+      const shrink = Math.min(1, Math.max(0, (zoom - 2.4) / 1.2));
+      const maxScreenSize = 18 - 4 * shrink;
+      labelLayer.style.setProperty("--province-label-size", Math.min(12, maxScreenSize / scale) + "px");
     }
 
     function districtLabelPoint(region) {
@@ -635,7 +667,7 @@
     function drawDistrictLabels() {
       districtLabelFrame = 0;
       districtLabelLayer.replaceChildren();
-      if (Math.max(view[2], view[3]) >= districtZoomSpan) return;
+      if (!districtView) return;
       const matrix = svg.getScreenCTM();
       if (!matrix || matrix.a <= 0) return;
       const viewport = svg.getBoundingClientRect();
@@ -677,19 +709,27 @@
 
     function drawMap() {
       areaLayer.replaceChildren();
+      provinceAreaLayer.replaceChildren();
       outlineLayer.replaceChildren();
       labelLayer.replaceChildren();
       paths.clear();
       for (const region of data.districts) {
         const path = svgElement("path", {
           d: region.path, "data-code": region.code, class: "region", role: "button",
-          tabindex: region.code === keyboardRegion ? "0" : "-1", "aria-label": fullName(region), "aria-pressed": "false"
+          tabindex: "-1", "aria-label": fullName(region), "aria-pressed": "false"
         });
         path.classList.toggle("alternate", provinceOrder.get(region.province) % 2 === 1);
         paths.set(region.code, path);
         areaLayer.append(path);
       }
       for (const region of data.provinces) {
+        const path = svgElement("path", {
+          d: region.path, "data-code": region.code, class: "region province-region", role: "button",
+          tabindex: region.code === keyboardRegion.provinces ? "0" : "-1",
+          "aria-label": region.name, "aria-pressed": "false"
+        });
+        paths.set(region.code, path);
+        provinceAreaLayer.append(path);
         outlineLayer.append(svgElement("path", { d: region.path, class: "province-outline" }));
       }
       const landmarks = [
@@ -707,7 +747,7 @@
       for (const [name, lon, lat, sea] of landmarks) {
         const label = svgElement("text", {
           x: (lon - 124) * 80, y: (39 - lat) * 100,
-          "text-anchor": "middle", class: sea ? "map-label sea" : "map-label"
+          "text-anchor": "middle", class: sea ? "map-label sea" : "map-label province"
         });
         label.textContent = name;
         labelLayer.append(label);
@@ -715,9 +755,11 @@
     }
 
     function paintSelection() {
+      const provinceSelected = selection && provinces.has(selection.code);
       for (const [code, path] of paths) {
         const active = code === selection?.code;
         path.classList.toggle("active", active);
+        path.classList.toggle("within-selection", Boolean(provinceSelected && !active && regions.get(code).province === selection.code));
         path.setAttribute("aria-pressed", String(active));
       }
       get("selection").textContent = selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
@@ -725,9 +767,9 @@
       get("population-source").hidden = !selection;
       get("actions").hidden = !selection;
       if (selection) {
-        const total = populationData.districts[selection.code];
-        get("population-total").textContent = total == null ? "공개 자료 없음" : populationFormatter.format(total) + "명";
-        get("population-note").hidden = !populationData.regrouped.includes(selection.code);
+        const total = provinceSelected ? provincePopulations.get(selection.code) : populationData.districts[selection.code];
+        get("population-total").textContent = Number.isSafeInteger(total) ? populationFormatter.format(total) + "명" : "공개 자료 없음";
+        get("population-note").hidden = !(provinceSelected ? regroupedProvinces.has(selection.code) : populationData.regrouped.includes(selection.code));
         const query = encodeURIComponent(fullName(selection) + ", 대한민국");
         get("google-link").href = "https://www.google.com/maps/search/?api=1&query=" + query;
       }
@@ -747,7 +789,8 @@
       else positionPin();
       scheduleDistrictLabels();
       document.dispatchEvent(new CustomEvent("regionchange", {
-        detail: region ? { code: region.code, name: fullName(region), provinceCode: region.province, level: "districts" } : null
+        detail: region ? { code: region.code, name: fullName(region), provinceCode: region.province,
+          level: provinces.has(region.code) ? "provinces" : "districts" } : null
       }));
     }
 
@@ -765,28 +808,31 @@
     });
     new ResizeObserver(() => {
       positionPin();
+      resizeProvinceLabels();
       scheduleDistrictLabels();
     }).observe(stage);
     get("clear").addEventListener("click", () => {
       selectRegion(null);
-      paths.get(keyboardRegion).focus();
+      paths.get(keyboardRegion[districtView ? "districts" : "provinces"]).focus();
     });
     svg.addEventListener("keydown", (event) => {
       const region = regions.get(event.target.dataset.code);
-      if (!region) return;
+      const level = districtView ? "districts" : "provinces";
+      const choices = data[level];
+      if (!region || !choices.includes(region)) return;
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        selectRegion(region, true);
+        selectRegion(region, districtView);
         return;
       }
       const offset = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!offset) return;
       event.preventDefault();
-      const index = data.districts.indexOf(region);
-      const next = data.districts[(index + offset + data.districts.length) % data.districts.length];
-      paths.get(keyboardRegion).setAttribute("tabindex", "-1");
-      keyboardRegion = next.code;
-      const path = paths.get(keyboardRegion);
+      const index = choices.indexOf(region);
+      const next = choices[(index + offset + choices.length) % choices.length];
+      paths.get(keyboardRegion[level]).setAttribute("tabindex", "-1");
+      keyboardRegion[level] = next.code;
+      const path = paths.get(next.code);
       path.setAttribute("tabindex", "0");
       path.focus();
     });
