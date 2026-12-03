@@ -45,8 +45,12 @@
     .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 346px; gap: 14px; }
     .map-panel, .sidebar { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
     .map-panel { display: flex; flex-direction: column; background: #151d19; }
-    .map-head { display: flex; align-items: center; padding: 13px 16px; min-height: 61px; background: #19221a; border-bottom: 1px solid var(--line); }
+    .map-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; padding: 13px 16px; min-height: 61px; background: #19221a; border-bottom: 1px solid var(--line); }
     .map-head h2, .sidebar h2 { font-size: 1rem; letter-spacing: -.03em; }
+    .national-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
+    .national-stats div { display: flex; align-items: baseline; gap: 6px; }
+    .national-stats dt { color: var(--muted); font-size: .8rem; }
+    .national-stats dd { margin: 0; color: var(--infection-text); font-weight: 750; font-variant-numeric: tabular-nums; }
     .map-stage {
       position: relative;
       overflow: hidden;
@@ -126,8 +130,8 @@
     .population p { color: var(--muted); font-size: .8rem; }
     .population strong { display: block; margin-block: 3px 6px; color: var(--accent); font-size: clamp(1.4rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
     .population-note { margin-top: 6px; }
-    .population .infection-count { margin-top: 10px; }
-    .population .infection-count strong { color: var(--infection-text); margin-bottom: 0; }
+    .population .infection-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
+    .population .infection-stats strong { color: var(--infection-text); margin-bottom: 0; }
     .selection .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
     .selection a, .selection button { font-size: .8rem; }
     .selection a { color: var(--accent); }
@@ -170,6 +174,16 @@
       <section class="map-panel" aria-labelledby="map-title">
         <div class="map-head">
           <h2 id="map-title">전국 행정구역 지도</h2>
+          <dl class="national-stats" id="national-stats" hidden>
+            <div>
+              <dt>전국 감염자 수</dt>
+              <dd id="national-infected-total"></dd>
+            </div>
+            <div>
+              <dt>전국 감염률</dt>
+              <dd id="national-infection-rate"></dd>
+            </div>
+          </dl>
         </div>
         <div class="map-stage" id="map-stage">
           <svg id="map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="대한민국 행정구역 지도. 방향키로 지역을 이동하고 Enter로 선택하세요.">
@@ -217,9 +231,15 @@
             <strong id="population-total"></strong>
             <p id="population-period"></p>
             <p id="population-note" class="population-note" hidden>행정동 통계를 개편 전 지도 경계로 합산했습니다.</p>
-            <div class="infection-count">
-              <p>감염자 수</p>
-              <strong id="infected-total"></strong>
+            <div class="infection-stats">
+              <div>
+                <p>감염자 수</p>
+                <strong id="infected-total"></strong>
+              </div>
+              <div>
+                <p>감염률</p>
+                <strong id="infection-rate"></strong>
+              </div>
             </div>
           </div>
           <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer" hidden>출처 · 행정안전부 주민등록 인구통계</a>
@@ -553,6 +573,10 @@
     const get = (id) => document.getElementById(id);
     const populationData = JSON.parse(get("population-data").textContent);
     const populationFormatter = new Intl.NumberFormat("ko-KR");
+    const infectionRateFormatter = new Intl.NumberFormat("ko-KR", {
+      style: "percent",
+      maximumFractionDigits: 2,
+    });
     const [populationYear, populationMonth] = populationData.month.split("-");
     get("population-period").textContent = populationYear + "년 " + Number(populationMonth) + "월 말 기준 · 외국인 제외";
     const svg = get("map");
@@ -579,6 +603,7 @@
       provincePopulations.set(district.province, total + populationData.districts[district.code]);
       if (populationData.regrouped.includes(district.code)) regroupedProvinces.add(district.province);
     }
+    const nationalPopulation = [...provincePopulations.values()].reduce((total, population) => total + population, 0);
     const districtInfections = new Map();
     let districtNeighbors;
     let infectionTimer;
@@ -598,7 +623,7 @@
     const labelMeasure = document.createElement("canvas").getContext("2d");
     const districtZoomSpan = 140;
     let districtLabelFrame = 0;
-    let districtView = false;
+    let districtView;
     const keyboardRegion = { provinces: data.provinces[0].code, districts: data.districts[0].code };
     let selection = null;
     let pinPoint = null;
@@ -663,6 +688,7 @@
     }
 
     function setView(next) {
+      const wasDistrictView = districtView;
       view = next;
       svg.setAttribute("viewBox", view.join(" "));
       const span = Math.max(view[2], view[3]);
@@ -674,7 +700,7 @@
       paths.get(keyboardRegion.districts).setAttribute("tabindex", districtView ? "0" : "-1");
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
-      updateInfectButton();
+      if (districtView !== wasDistrictView) paintSidebar();
       positionPin();
       resizeProvinceLabels();
       scheduleDistrictLabels();
@@ -803,6 +829,10 @@
       paintInfections();
     }
 
+    function regionPopulation(code) {
+      return provincePopulations.get(code) ?? populationData.districts[code];
+    }
+
     function infectionCount(code) {
       const districts = districtsByProvince.get(code);
       return districts
@@ -883,10 +913,33 @@
 
     function paintInfectionDetails() {
       updateInfectButton();
+      if (!districtView) {
+        let nationalCount = 0;
+        for (const { count } of districtInfections.values()) nationalCount += count;
+        if (!selection) {
+          paintInfectionStats(nationalCount, nationalPopulation, get("infected-total"), get("infection-rate"));
+          return;
+        }
+        paintInfectionStats(nationalCount, nationalPopulation, get("national-infected-total"), get("national-infection-rate"));
+      }
       if (!selection) return;
-      const total = populationFormatter.format(infectionCount(selection.code)) + "명";
-      const display = get("infected-total");
-      if (display.textContent !== total) display.textContent = total;
+      const count = infectionCount(selection.code);
+      const population = regionPopulation(selection.code);
+      paintInfectionStats(count, population, get("infected-total"), get("infection-rate"));
+    }
+
+    function paintInfectionStats(count, population, totalDisplay, rateDisplay) {
+      const total = populationFormatter.format(count) + "명";
+      let rate = "계산 불가";
+      if (Number.isSafeInteger(population) && population > 0) {
+        // Round down at two decimal places to match the map's thresholds.
+        const hundredthsOfPercent = Math.floor(count * 10000 / population);
+        rate = count > 0 && hundredthsOfPercent === 0
+          ? "<0.01%"
+          : infectionRateFormatter.format(hundredthsOfPercent / 10000);
+      }
+      if (totalDisplay.textContent !== total) totalDisplay.textContent = total;
+      if (rateDisplay.textContent !== rate) rateDisplay.textContent = rate;
     }
 
     function advanceInfections() {
@@ -934,14 +987,26 @@
         path.classList.toggle("within-selection", Boolean(provinceSelected && !active && regions.get(code).province === selection.code));
         path.setAttribute("aria-pressed", String(active));
       }
-      get("selection").textContent = selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
-      get("population").hidden = !selection;
-      get("population-source").hidden = !selection;
+      paintSidebar();
+    }
+
+    function paintSidebar() {
+      const showNational = !districtView && !selection;
+      const showPopulation = showNational || Boolean(selection);
+      get("national-stats").hidden = districtView || showNational;
+      get("selection-title").textContent = showNational ? "전국 인구" : "지역 인구";
+      get("selection").textContent = showNational ? "대한민국" : selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
+      get("population").hidden = !showPopulation;
+      get("population-source").hidden = !showPopulation;
       get("actions").hidden = !selection;
       paintInfectionDetails();
-      if (selection) {
-        const total = provinceSelected ? provincePopulations.get(selection.code) : populationData.districts[selection.code];
+      if (showPopulation) {
+        const total = showNational ? nationalPopulation : regionPopulation(selection.code);
         get("population-total").textContent = Number.isSafeInteger(total) ? populationFormatter.format(total) + "명" : "공개 자료 없음";
+      }
+      get("population-note").hidden = true;
+      if (selection) {
+        const provinceSelected = provinces.has(selection.code);
         get("population-note").hidden = !(provinceSelected ? regroupedProvinces.has(selection.code) : populationData.regrouped.includes(selection.code));
         const query = encodeURIComponent(fullName(selection) + ", 대한민국");
         get("google-link").href = "https://www.google.com/maps/search/?api=1&query=" + query;
