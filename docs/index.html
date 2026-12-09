@@ -180,9 +180,12 @@
     #troop-map { pointer-events: none; }
     .troop-route { stroke: #b99bff; stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
     .troop-route.queued { stroke: #ddceff; opacity: .65; }
-    .troop-marker { transition: transform .4s ease-out; }
+    .troop-marker { transition: none; }
     .troop-marker circle, .troop-marker path { fill: #33294c; stroke: #d7c3ff; stroke-width: 1.5; }
     .troop-marker text { fill: #fff; font-size: 9px; text-anchor: middle; font-weight: 750; }
+    .troop-marker.headquarters .hq-shield { fill: #242b28; stroke: #e4cc87; stroke-width: 1.5; }
+    .troop-marker.headquarters .hq-inset { fill: #34433c; stroke: #9d8955; stroke-width: .65; }
+    .troop-marker.headquarters .hq-star { fill: #f4df9e; stroke: none; }
     .combat-ring { fill: none; stroke: #ff9d45; stroke-width: 2; animation: combat-pulse .7s ease-out; }
     @keyframes combat-pulse { from { opacity: .3; stroke-width: 5; } to { opacity: 1; stroke-width: 2; } }
     @media (prefers-reduced-motion: reduce) {
@@ -292,7 +295,7 @@
           <span><b class="spread-key" aria-hidden="true">→</b>전파 방향</span>
           <span><i class="blockade-key" aria-hidden="true"></i>봉쇄 · 감염 의심</span>
           <span><i class="route-key" aria-hidden="true"></i>대피로 · 대응 본부</span>
-          <span>보라 점선·번호: 부대 이동 / 방패 숫자: 주둔 부대 수 / 주황 링: 이번 턴 교전</span>
+          <span>금빛 문장: 본부 / 방패 1·2·3: 부대 번호 / 보라 점선: 이동 / 주황 링: 이번 턴 교전</span>
         </div>
       </section>
       <aside class="sidebar" aria-labelledby="selection-title">
@@ -821,7 +824,7 @@
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
       if (districtView !== wasDistrictView) paintSidebar();
-      paintTroops(false);
+      paintTroops();
       positionPin();
       resizeProvinceLabels();
       scheduleDistrictLabels();
@@ -1391,11 +1394,15 @@
       }));
     }
 
-    function paintTroops(animate = true) {
+    function paintTroops() {
       const used = new Set();
-      // Compensate for map zoom, then shrink slightly in screen space.
-      // At maximum zoom-out the original marker size is preserved.
-      const markerScale = Math.min(1, Math.max(view[2], view[3]) / maxSpan) ** 1.2;
+      // Preserve original sizing in the national overview and farther out.
+      // Only zooming into the overview reduces markers, reaching the requested
+      // small size at maximum zoom without changing their map positions.
+      const detailSpan = 20;
+      const span = Math.max(view[2], view[3]);
+      const zoomProgress = Math.max(0, Math.min(1, Math.log(homeSpan / span) / Math.log(homeSpan / detailSpan)));
+      const markerScale = 18 ** -zoomProgress;
       const node = (key, create) => {
         used.add(key);
         if (!troopNodes.has(key)) {
@@ -1414,13 +1421,28 @@
           group.append(svgElement("text", { y: 3 }));
           return group;
         });
-        group.style.transition = animate ? "" : "none";
-        group.style.transform = "translate(" + x + "px," + y + "px) scale(" + markerScale + ")";
+        group.style.transform = "translate(" + x + "px," + y + "px)";
+        group.firstChild.setAttribute("transform", "scale(" + markerScale + ")");
+        group.lastChild.setAttribute("transform", "scale(" + markerScale + ")");
         group.lastChild.textContent = label;
         if (!shield) group.firstChild.setAttribute("r", Math.max(8, String(label).length * 3.3));
       };
       if (game) {
         const stationed = new Map();
+        const home = game.districts.get(headquarters);
+        const homeMarker = node("headquarters", () => {
+          const group = svgElement("g", { class: "troop-marker headquarters" });
+          const emblem = svgElement("g", {});
+          for (const [className, d] of [
+            ["hq-shield", "M0-14L12-9L11 2Q9 10 0 15Q-9 10-11 2L-12-9Z"],
+            ["hq-inset", "M0-10L8-7L7 2Q6 7 0 11Q-6 7-7 2L-8-7Z"],
+            ["hq-star", "M0-7L2-2L7-2L3 1L4 6L0 3L-4 6L-3 1L-7-2L-2-2Z"],
+          ]) emblem.append(svgElement("path", { class: className, d }));
+          group.append(emblem);
+          return group;
+        });
+        homeMarker.style.transform = "translate(" + home.x + "px," + home.y + "px)";
+        homeMarker.firstChild.setAttribute("transform", "scale(" + markerScale + ")");
         const movingMarkers = new Map();
         for (const unit of game.units) {
           const queued = unit.order?.type === "move";
@@ -1439,23 +1461,27 @@
             movingMarkers.get(position).ids.push(unit.id);
           }
           // A queued unit is still stationed until its order takes effect.
-          if (!unit.target) {
+          if (!target) {
             if (!stationed.has(unit.location)) stationed.set(unit.location, []);
             stationed.get(unit.location).push(unit);
           }
         }
-        // Co-located numbered markers share a badge so no unit number is hidden.
+        // Keep each unit's shield and number visible, even at a shared position.
         for (const { x, y, ids } of movingMarkers.values()) {
           ids.sort((a, b) => a - b);
-          marker("moving-" + ids.join("-"), x, y, ids.join("·"));
+          ids.forEach((id, index) => marker("moving-" + id,
+            x + (index - (ids.length - 1) / 2) * 22 * markerScale,
+            y - (x === home.x && y === home.y ? 26 * markerScale : 0), id, true));
         }
         for (const [code, units] of stationed) {
           const { x, y } = game.districts.get(code);
           if (game.combat.get(code)?.suppressed > 0) {
-            const ring = node("combat-" + game.turn + "-" + code, () => svgElement("circle", { r: 16, class: "combat-ring" }));
-            ring.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + markerScale + ")");
+            const ring = node("combat-" + game.turn + "-" + code, () => svgElement("circle", { cx: x, cy: y, r: 16, class: "combat-ring" }));
+            ring.setAttribute("r", (16 + (units.length - 1) * 11) * markerScale);
           }
-          marker("stationed-" + code, x, y, units.length, true);
+          units.sort((a, b) => a.id - b.id).forEach((unit, index) =>
+            marker("stationed-" + unit.id, x + (index - (units.length - 1) / 2) * 22 * markerScale,
+              y - (code === headquarters ? 26 * markerScale : 0), unit.id, true));
         }
       }
       for (const [key, element] of troopNodes) {
