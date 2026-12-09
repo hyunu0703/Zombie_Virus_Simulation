@@ -1,3 +1,12 @@
+// Game-test balance values, unrelated to real-world military data.
+const TROOP_RULES = Object.freeze({
+  UNIT_COUNT: 3,
+  INITIAL_STRENGTH: 600,
+  CAPACITY: 1000,
+  INITIAL_RESERVE: 1800,
+  LOCAL_RECRUIT_LIMIT: 200,
+});
+
 class ContainmentGame {
   constructor(districts, population, neighbors, headquarters, random = Math.random) {
     this.districts = new Map(districts.map(({ code, bounds }) => [code, {
@@ -11,9 +20,19 @@ class ContainmentGame {
     this.news = [];
     this.transmissions = [];
     this.orders = new Map();
-    this.units = Array.from({ length: 3 }, (_, index) => ({
-      id: index + 1, location: headquarters, target: null, arrival: 0, order: null,
-    }));
+    this.headquarters = headquarters;
+    this.combat = new Map();
+    const home = this.districts.get(headquarters);
+    this.units = Array.from({ length: TROOP_RULES.UNIT_COUNT }, (_, index) => {
+      const strength = Math.min(TROOP_RULES.INITIAL_STRENGTH, home.healthy);
+      home.healthy -= strength;
+      return {
+        id: index + 1, strength, capacity: TROOP_RULES.CAPACITY,
+        location: headquarters, target: null, departure: 0, arrival: 0, order: null,
+      };
+    });
+    this.reserve = Math.min(TROOP_RULES.INITIAL_RESERVE, home.healthy);
+    home.healthy -= this.reserve;
 
     const provinces = new Map();
     for (const { code, province } of districts) {
@@ -51,14 +70,39 @@ class ContainmentGame {
 
   queueDeployment(id, code) {
     const unit = this.units.find((candidate) => candidate.id === id);
-    if (this.outcome || !unit || !this.districts.has(code)) return;
-    if (unit.order?.code === code) return;
-    unit.order = unit.target === code ? null : { code };
+    if (this.outcome || !unit || unit.target || !this.districts.has(code) || unit.location === code) return;
+    unit.order = { type: "move", code };
   }
 
   queueWithdrawal(id) {
+    this.queueDeployment(id, this.headquarters);
+  }
+
+  cancelUnitOrder(id) {
     const unit = this.units.find((candidate) => candidate.id === id);
-    if (!this.outcome && unit && (unit.target || unit.order)) unit.order = { code: null };
+    if (!this.outcome && unit && !unit.target) unit.order = null;
+  }
+
+  manpowerOption(id, type, code) {
+    const unit = this.units.find((candidate) => candidate.id === id);
+    let reason = "";
+    if (this.outcome) reason = "게임 종료";
+    else if (!unit) reason = "부대 없음";
+    else if (unit.target) reason = "이동 중 명령 불가";
+    else if (type === "resupply" && unit.location !== this.headquarters) reason = "본부에 정지한 부대만 가능";
+    else if (type === "recruit" && (code === this.headquarters || unit.location !== code || !this.districts.has(code))) reason = "선택한 본부 외 지역에 주둔해야 함";
+    else if (!["resupply", "recruit"].includes(type)) reason = "알 수 없는 명령";
+    const amount = reason ? 0 : Math.min(unit.capacity - unit.strength,
+      type === "resupply" ? this.reserve : Math.min(TROOP_RULES.LOCAL_RECRUIT_LIMIT, this.districts.get(code).healthy));
+    if (!reason && !amount) reason = unit.strength >= unit.capacity ? "정원 도달" : type === "resupply" ? "본부 예비 없음" : "지역 비감염 민간인 없음";
+    return { amount, reason };
+  }
+
+  queueManpower(id, type, code) {
+    if (this.manpowerOption(id, type, code).reason) return;
+    const unit = this.units.find((candidate) => candidate.id === id);
+    // A single slot makes duplicate orders and simultaneous movement impossible.
+    unit.order = { type, code };
   }
 
   applyOrders() {
@@ -70,15 +114,33 @@ class ContainmentGame {
     }
     this.orders.clear();
 
-    for (const unit of this.units) {
-      if (unit.order) {
+    const sortedUnits = [...this.units].sort((a, b) => a.id - b.id);
+    for (const unit of sortedUnits) {
+      if (unit.order?.type === "move") {
         const { code } = unit.order;
-        unit.target = code;
-        unit.arrival = code ? this.turn - 1 + this.travelTurns(unit, code) : 0;
         unit.order = null;
+        if (!unit.target && code !== unit.location) {
+          unit.target = code;
+          unit.departure = this.turn - 1;
+          unit.arrival = unit.departure + this.travelTurns(unit, code);
+        }
       }
-      if (unit.target && unit.arrival === this.turn) this.report("arrival", unit.target);
-      if (unit.target && unit.arrival <= this.turn) unit.location = unit.target;
+      if (unit.target && unit.arrival <= this.turn) {
+        unit.location = unit.target;
+        unit.target = null;
+        this.report("arrival", unit.location);
+      }
+    }
+    // Resolve shared resources in ID order after all movement and arrivals.
+    for (const unit of sortedUnits) {
+      if (!unit.order) continue;
+      const { type, code } = unit.order;
+      const { amount } = this.manpowerOption(unit.id, type, code);
+      unit.order = null;
+      if (!amount) continue;
+      if (type === "resupply") this.reserve -= amount;
+      else this.districts.get(code).healthy -= amount;
+      unit.strength += amount;
     }
   }
 
@@ -128,17 +190,28 @@ class ContainmentGame {
   containAndSpread() {
     const deployed = new Map();
     for (const unit of this.units) {
-      if (unit.target && unit.arrival <= this.turn) deployed.set(unit.target, (deployed.get(unit.target) ?? 0) + 1);
+      if (unit.target || unit.strength <= 0) continue;
+      if (!deployed.has(unit.location)) deployed.set(unit.location, []);
+      deployed.get(unit.location).push(unit);
     }
     const transmissions = new Map();
     for (const [code, district] of this.districts) {
       if (!district.infected) continue;
-      const units = deployed.get(code) ?? 0;
-      if (units) {
+      const participants = deployed.get(code) ?? [];
+      const troopEquivalent = participants.reduce((sum, unit) => sum + unit.strength, 0) / TROOP_RULES.CAPACITY;
+      if (troopEquivalent) {
         const capacity = Math.min(16000, 450 + Math.ceil(district.infected * 0.25));
-        const removed = Math.min(district.infected, units * capacity);
+        const removed = Math.min(district.infected, Math.floor(troopEquivalent * capacity));
         district.infected -= removed;
         district.removed += removed;
+        if (removed > 0) {
+          const losses = participants.map((unit) => {
+            const amount = Math.min(unit.strength, Math.max(1, Math.floor(unit.strength * 0.01)));
+            unit.strength -= amount;
+            return { id: unit.id, amount };
+          });
+          this.combat.set(code, { turn: this.turn, suppressed: removed, losses });
+        }
         if (!district.infected) {
           this.report("cleared", code);
           continue;
@@ -146,7 +219,7 @@ class ContainmentGame {
       }
 
       const { healthy, infected, shelter } = district;
-      const growth = infected * 0.77 * (healthy / (healthy + infected)) * (1 - shelter * 0.65) * 0.26 ** units;
+      const growth = infected * 0.77 * (healthy / (healthy + infected)) * (1 - shelter * 0.65) * 0.26 ** troopEquivalent;
       this.infect(code, Math.max(1, Math.floor(growth)));
       if (district.spreadTurn > this.turn) continue;
       const ratio = district.infected / (district.healthy + district.infected);
@@ -174,12 +247,14 @@ class ContainmentGame {
       infected += district.infected;
       removed += district.removed;
     }
-    return { healthy, infected, removed };
+    const active = this.units.reduce((sum, unit) => sum + unit.strength, 0);
+    return { healthy, infected, removed, active, reserve: this.reserve, survivors: healthy + active + this.reserve };
   }
 
   advance() {
     if (this.outcome) return;
     this.turn++;
+    this.combat.clear();
     this.applyOrders();
     for (const { code, reportTurn, confirmTurn } of this.outbreaks) {
       if (reportTurn === this.turn && !this.districts.get(code).infected) this.report("suspected", code);
@@ -189,7 +264,7 @@ class ContainmentGame {
     this.containAndSpread();
 
     const { healthy, infected } = this.totals();
-    if (healthy === 0 && infected > 0) this.outcome = "lost";
+    if (healthy === 0) this.outcome = "lost";
     else if (infected === 0 && this.outbreaks.every(({ confirmTurn }) => confirmTurn <= this.turn)) this.outcome = "won";
   }
 }

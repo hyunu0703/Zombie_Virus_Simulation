@@ -177,6 +177,18 @@
     .news button:hover { background: #263429; }
     .news time { color: var(--muted); white-space: nowrap; }
     #response-map { pointer-events: none; }
+    #troop-map { pointer-events: none; }
+    .troop-route { stroke: #b99bff; stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+    .troop-route.queued { stroke: #ddceff; opacity: .65; }
+    .troop-marker { transition: transform .4s ease-out; }
+    .troop-marker circle, .troop-marker path { fill: #33294c; stroke: #d7c3ff; stroke-width: 1.5; }
+    .troop-marker text { fill: #fff; font-size: 9px; text-anchor: middle; font-weight: 750; }
+    .combat-ring { fill: none; stroke: #ff9d45; stroke-width: 2; animation: combat-pulse .7s ease-out; }
+    @keyframes combat-pulse { from { opacity: .3; stroke-width: 5; } to { opacity: 1; stroke-width: 2; } }
+    @media (prefers-reduced-motion: reduce) {
+      .troop-marker { transition: none; }
+      .combat-ring { animation: none; }
+    }
     .blockade-outline { fill: none; stroke: #ffba73; stroke-width: 2; vector-effect: non-scaling-stroke; }
     .evacuation-route { fill: none; stroke: #8ce6e2; stroke-width: 2.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
     .response-marker { stroke-width: 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -208,7 +220,7 @@
     <div class="intro">
       <div>
         <h1>전국 감염 대응</h1>
-        <p>대응 본부를 정하고 전국 감염자를 제거하세요. 비감염 인구가 0명이 되면 패배합니다.</p>
+        <p>대응 본부를 정하고 전국 감염자를 제거하세요. 비감염 민간인이 0명이 되면 패배합니다.</p>
       </div>
       <div class="country"><strong>대한민국</strong> <span id="coverage"></span></div>
     </div>
@@ -226,9 +238,10 @@
               <dd id="national-infection-rate"></dd>
             </div>
             <div>
-              <dt>비감염 인구</dt>
+              <dt>비감염 민간인</dt>
               <dd id="national-healthy"></dd>
             </div>
+            <div><dt>비감염 생존자</dt><dd id="national-survivors"></dd></div>
           </dl>
         </div>
         <div id="gamebar" class="gamebar">
@@ -255,6 +268,7 @@
             <g id="infection-origins" aria-hidden="true"></g>
             <g id="spread-arrows" aria-hidden="true"></g>
             <g id="response-map" aria-hidden="true"></g>
+            <g id="troop-map" aria-hidden="true"></g>
           </svg>
           <div class="north" aria-hidden="true">N</div>
           <div id="tooltip" class="tooltip" aria-hidden="true" hidden></div>
@@ -278,6 +292,7 @@
           <span><b class="spread-key" aria-hidden="true">→</b>전파 방향</span>
           <span><i class="blockade-key" aria-hidden="true"></i>봉쇄 · 감염 의심</span>
           <span><i class="route-key" aria-hidden="true"></i>대피로 · 대응 본부</span>
+          <span>보라 점선·번호: 부대 이동 / 방패 숫자: 주둔 부대 수 / 주황 링: 이번 턴 교전</span>
         </div>
       </section>
       <aside class="sidebar" aria-labelledby="selection-title">
@@ -313,8 +328,16 @@
           </label>
           <div class="command-actions">
             <button id="deploy" type="button">군대 투입</button>
-            <button id="withdraw" type="button">선택 부대 철수</button>
+            <button id="withdraw" type="button">본부 복귀</button>
+            <button id="cancel-unit-order" type="button">예약 취소</button>
           </div>
+          <p id="reserve-status"></p>
+          <div class="command-actions">
+            <button id="resupply" type="button">본부 보충</button>
+            <button id="recruit" type="button">현지 소집</button>
+          </div>
+          <p id="unit-order-help"></p>
+          <p id="combat-status" aria-live="polite"></p>
           <ul id="unit-list" class="unit-list" aria-label="부대 현황"></ul>
         </section>
         <div id="region-details" class="selection region-details" hidden>
@@ -713,6 +736,8 @@
       [-1, -1], [-1, 1], [1, -1], [1, 1],
     ];
     const responseMap = get("response-map");
+    const troopMap = get("troop-map");
+    const troopNodes = new Map();
     const paths = new Map();
     const districtLabelPoints = new Map();
     const labelMeasure = document.createElement("canvas").getContext("2d");
@@ -1219,6 +1244,7 @@
       const current = totals.healthy + totals.infected;
       paintInfectionStats(totals.infected, current, get("national-infected-total"), get("national-infection-rate"));
       get("national-healthy").textContent = formatPeople(totals.healthy);
+      get("national-survivors").textContent = formatPeople(totals.survivors ?? totals.healthy);
       let count = totals.infected;
       let population = current;
       if (selection) {
@@ -1275,7 +1301,7 @@
       get("game-status").textContent = !game
         ? selection ? namedDistrict(defaultDistrict()) + "에 대응 본부를 둡니다." : "지도에서 대응 본부를 선택하세요."
         : game.outcome === "won" ? "승리 · 전국 감염자 0명"
-        : game.outcome === "lost" ? "패배 · 전국 비감염 인구 0명"
+        : game.outcome === "lost" ? "패배 · 전국 비감염 민간인 0명"
         : game.turn + "턴 · 본부 " + namedDistrict(headquarters) +
           (game.outbreaks.some(({ confirmTurn }) => confirmTurn > game.turn) ? " · 초기 발병 기간" : "") +
           (timer === null ? " · 일시정지" : "");
@@ -1310,7 +1336,7 @@
         (order.route ? " (" + namedDistrict(order.route) + ")" : "") : "";
       const suspected = game.isSuspected(commandCode) ? "감염 의심 · " : "";
       get("command-status").textContent = suspected + mode + pending + " · 감염 " + formatPeople(district.infected) +
-        " · 비감염 " + formatPeople(district.healthy) + " · 자택 대기 " +
+        " · 비감염 민간인 " + formatPeople(district.healthy) + " · 자택 대기 " +
         formatPeople(Math.round(district.healthy * district.shelter)) + " · 누적 대피 " + formatPeople(district.evacuated);
 
       const unit = game.units[Number(get("command-unit").value) - 1];
@@ -1321,20 +1347,117 @@
       get("evacuation-destination").disabled = disabled || !route;
       get("set-corridor").disabled = disabled || !route ||
         ((order?.mode ?? district.mode) === "corridor" && (order?.route ?? district.route) === route);
-      const assigned = unit.order ? unit.order.code : unit.target;
-      get("deploy").disabled = disabled || assigned === commandCode;
-      get("deploy").textContent = "군대 투입 · " + game.travelTurns(unit, commandCode) + "턴 후 도착";
-      get("withdraw").disabled = disabled || !assigned;
+      const moving = Boolean(unit.target);
+      get("deploy").disabled = disabled || moving || unit.location === commandCode ||
+        (unit.order?.type === "move" && unit.order.code === commandCode);
+      get("deploy").textContent = "재배치 예약 · " + game.travelTurns(unit, commandCode) + "턴 후 도착";
+      get("withdraw").disabled = disabled || moving || unit.location === headquarters ||
+        (unit.order?.type === "move" && unit.order.code === headquarters);
+      get("cancel-unit-order").disabled = disabled || moving || !unit.order;
+      get("reserve-status").textContent = "본부 공용 예비 " + formatPeople(game.reserve) + " · 자동 충전 없음";
+      const help = [];
+      for (const [button, type, label, resource] of [
+        ["resupply", "resupply", "본부 보충", "본부 예비"],
+        ["recruit", "recruit", "현지 소집", "지역 민간인"],
+      ]) {
+        const { amount, reason } = game.manpowerOption(unit.id, type, commandCode);
+        const queued = unit.order?.type === type && (type === "resupply" || unit.order.code === commandCode);
+        get(button).disabled = Boolean(reason) || queued;
+        get(button).textContent = label + " +" + formatPeople(amount) + " / " + resource + " −" + formatPeople(amount);
+        help.push(label + ": " + (reason || (queued ? "다음 턴 예약됨" : "다음 턴 처리 시 재계산")));
+      }
+      help.push(moving ? "이동 중: 재배치·복귀·보충·소집 불가" : "명령은 다음 턴 적용 · 새 예약은 기존 부대 예약을 대체");
+      if (!moving && unit.location === commandCode) help.push("재배치: 현재 주둔지와 같은 지역");
+      if (!moving && unit.location === headquarters) help.push("본부 복귀: 이미 본부 대기 중");
+      get("unit-order-help").textContent = help.join(" · ");
+      const combat = game.combat.get(commandCode);
+      get("combat-status").textContent = combat
+        ? "이번 턴 진압 " + formatPeople(combat.suppressed) + " · " + combat.losses.map(({ id, amount }) => "제" + id + "부대 손실 " + formatPeople(amount)).join(" · ")
+        : "이번 턴 교전 기록 없음";
       get("command-unit").disabled = disabled;
       get("unit-list").replaceChildren(...game.units.map((entry) => {
         const item = document.createElement("li");
-        const queued = entry.order ? entry.order.code ? namedDistrict(entry.order.code) + " 투입 예약" : "철수 예약" : "";
-        const status = entry.target && entry.arrival > game.turn
+        const queued = !entry.order ? "" : entry.order.type === "move"
+          ? namedDistrict(entry.order.code) + (entry.order.code === headquarters ? " 본부 복귀 예약" : " 재배치 예약")
+          : entry.order.type === "resupply" ? "본부 보충 예약" : "현지 소집 예약";
+        const status = entry.target
           ? namedDistrict(entry.target) + " 이동 중 · " + (entry.arrival - game.turn) + "턴 남음"
-          : namedDistrict(entry.location) + (entry.target && game.districts.get(entry.target).infected ? " 진압 중" : " 대기");
-        item.textContent = "제" + entry.id + "부대 · " + status + (queued ? " · " + queued : "");
+          : namedDistrict(entry.location) + (entry.location === headquarters ? " 본부 대기" : " 주둔");
+        const loss = game.combat.get(entry.location)?.losses.find(({ id }) => id === entry.id);
+        item.textContent = "제" + entry.id + "부대 · " + formatPeople(entry.strength) + " / " + formatPeople(entry.capacity) + " · " + status +
+          (queued ? " · " + queued : "") + (loss ? " · 이번 턴 손실 " + formatPeople(loss.amount) : "");
         return item;
       }));
+    }
+
+    function paintTroops() {
+      const used = new Set();
+      const node = (key, create) => {
+        used.add(key);
+        if (!troopNodes.has(key)) {
+          const element = create();
+          troopNodes.set(key, element);
+          troopMap.append(element);
+        }
+        return troopNodes.get(key);
+      };
+      const marker = (key, x, y, label, shield = false) => {
+        const group = node(key, () => {
+          const group = svgElement("g", { class: "troop-marker" });
+          group.append(shield
+            ? svgElement("path", { d: "M-9-10L9-10L9 0Q8 8 0 12Q-8 8-9 0Z" })
+            : svgElement("circle", { r: 8 }));
+          group.append(svgElement("text", { y: 3 }));
+          return group;
+        });
+        group.style.transform = "translate(" + x + "px," + y + "px)";
+        group.lastChild.textContent = label;
+        if (!shield) group.firstChild.setAttribute("r", Math.max(8, String(label).length * 3.3));
+      };
+      if (game) {
+        const stationed = new Map();
+        const movingMarkers = new Map();
+        for (const unit of game.units) {
+          const queued = unit.order?.type === "move";
+          const target = unit.target ?? (queued ? unit.order.code : null);
+          const start = game.districts.get(unit.location);
+          if (target) {
+            const end = game.districts.get(target);
+            const line = node("route-" + unit.id, () => svgElement("line", {}));
+            for (const [key, value] of Object.entries({ x1: start.x, y1: start.y, x2: end.x, y2: end.y, class: "troop-route" + (queued ? " queued" : "") })) line.setAttribute(key, value);
+            // Visual interpolation follows simulation turns; it never changes arrival.
+            const progress = queued ? 0 : Math.max(0, Math.min(1, (game.turn - unit.departure) / (unit.arrival - unit.departure)));
+            const x = start.x + (end.x - start.x) * progress;
+            const y = start.y + (end.y - start.y) * progress;
+            const position = x + "," + y;
+            if (!movingMarkers.has(position)) movingMarkers.set(position, { x, y, ids: [] });
+            movingMarkers.get(position).ids.push(unit.id);
+          }
+          // A queued unit is still stationed until its order takes effect.
+          if (!unit.target) {
+            if (!stationed.has(unit.location)) stationed.set(unit.location, []);
+            stationed.get(unit.location).push(unit);
+          }
+        }
+        // Co-located numbered markers share a badge so no unit number is hidden.
+        for (const { x, y, ids } of movingMarkers.values()) {
+          ids.sort((a, b) => a - b);
+          marker("moving-" + ids.join("-"), x, y, ids.join("·"));
+        }
+        for (const [code, units] of stationed) {
+          const { x, y } = game.districts.get(code);
+          if (game.combat.get(code)?.suppressed > 0) {
+            node("combat-" + game.turn + "-" + code, () => svgElement("circle", { cx: x, cy: y, r: 16, class: "combat-ring" }));
+          }
+          marker("stationed-" + code, x, y, units.length, true);
+        }
+      }
+      for (const [key, element] of troopNodes) {
+        if (!used.has(key)) {
+          element.remove();
+          troopNodes.delete(key);
+        }
+      }
     }
 
     function paintResponseMap() {
@@ -1362,6 +1485,7 @@
         if (!game.isSuspected(headquarters) && !game.districts.get(headquarters).infected) addMarker(headquarters, "#8ce6e2");
       }
       responseMap.replaceChildren(overlay);
+      paintTroops();
     }
 
     function paintNews() {
@@ -1525,11 +1649,25 @@
     get("deploy").addEventListener("click", () => {
       game.queueDeployment(Number(get("command-unit").value), commandCode);
       paintCommands();
+      paintTroops();
     });
     get("withdraw").addEventListener("click", () => {
       game.queueWithdrawal(Number(get("command-unit").value));
       paintCommands();
+      paintTroops();
     });
+    get("cancel-unit-order").addEventListener("click", () => {
+      game.cancelUnitOrder(Number(get("command-unit").value));
+      paintCommands();
+      paintTroops();
+    });
+    for (const [button, type] of [["resupply", "resupply"], ["recruit", "recruit"]]) {
+      get(button).addEventListener("click", () => {
+        game.queueManpower(Number(get("command-unit").value), type, commandCode);
+        paintCommands();
+        paintTroops();
+      });
+    }
     function closeMapPlace() {
       pinPoint = null;
       positionPin();
