@@ -40,17 +40,18 @@ test('reservations cancel separately; travel cannot be changed and arrival ends 
   g.advance();
   assert.equal(u.target, 'B');
   assert.equal(u.departure, 1);
-  assert.equal(u.arrival, 4);
+  assert.equal(u.arrival, 7);
   g.queueDeployment(1, 'C'); g.queueWithdrawal(1); g.queueManpower(1, 'resupply', 'A'); g.queueManpower(1, 'recruit', 'A'); g.cancelUnitOrder(1);
   assert.equal(u.order, null);
-  g.advance(); g.advance();
+  while (u.target) g.advance();
   assert.equal(u.location, 'B');
   assert.equal(u.target, null);
   g.advance();
   assert.equal(u.location, 'B');
   g.queueDeployment(1, 'C');
-  assert.equal(g.travelTurns(u, 'C'), 3); // Origin is B, not headquarters A.
-  g.advance(); g.advance(); g.advance();
+  assert.equal(g.travelTurns(u, 'C'), 6); // Origin is B, not headquarters A.
+  g.advance();
+  while (u.target) g.advance();
   assert.equal(u.location, 'C');
 });
 
@@ -63,7 +64,7 @@ test('return travels to headquarters without automatic resupply; remote resupply
   g.advance();
   assert.equal(u.location, 'B');
   assert.equal(u.target, 'A');
-  g.advance(); g.advance();
+  while (u.target) g.advance();
   assert.equal(u.location, 'A');
   assert.equal(u.strength, 600);
   assert.equal(g.reserve, 1800);

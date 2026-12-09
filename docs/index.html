@@ -821,6 +821,7 @@
       get("zoom-in").disabled = span <= 21;
       get("zoom-out").disabled = span >= maxSpan - 1;
       if (districtView !== wasDistrictView) paintSidebar();
+      paintTroops(false);
       positionPin();
       resizeProvinceLabels();
       scheduleDistrictLabels();
@@ -1390,8 +1391,11 @@
       }));
     }
 
-    function paintTroops() {
+    function paintTroops(animate = true) {
       const used = new Set();
+      // Compensate for map zoom, then shrink slightly in screen space.
+      // At maximum zoom-out the original marker size is preserved.
+      const markerScale = Math.min(1, Math.max(view[2], view[3]) / maxSpan) ** 1.2;
       const node = (key, create) => {
         used.add(key);
         if (!troopNodes.has(key)) {
@@ -1410,7 +1414,8 @@
           group.append(svgElement("text", { y: 3 }));
           return group;
         });
-        group.style.transform = "translate(" + x + "px," + y + "px)";
+        group.style.transition = animate ? "" : "none";
+        group.style.transform = "translate(" + x + "px," + y + "px) scale(" + markerScale + ")";
         group.lastChild.textContent = label;
         if (!shield) group.firstChild.setAttribute("r", Math.max(8, String(label).length * 3.3));
       };
@@ -1447,7 +1452,8 @@
         for (const [code, units] of stationed) {
           const { x, y } = game.districts.get(code);
           if (game.combat.get(code)?.suppressed > 0) {
-            node("combat-" + game.turn + "-" + code, () => svgElement("circle", { cx: x, cy: y, r: 16, class: "combat-ring" }));
+            const ring = node("combat-" + game.turn + "-" + code, () => svgElement("circle", { r: 16, class: "combat-ring" }));
+            ring.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + markerScale + ")");
           }
           marker("stationed-" + code, x, y, units.length, true);
         }

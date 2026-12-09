@@ -5,6 +5,7 @@ const TROOP_RULES = Object.freeze({
   CAPACITY: 1000,
   INITIAL_RESERVE: 1800,
   LOCAL_RECRUIT_LIMIT: 200,
+  TRAVEL_TURN_MULTIPLIER: 2,
 });
 
 class ContainmentGame {
@@ -65,7 +66,7 @@ class ContainmentGame {
   travelTurns(unit, code) {
     const start = this.districts.get(unit.location);
     const end = this.districts.get(code);
-    return 1 + Math.floor(Math.hypot(end.x - start.x, end.y - start.y) / 95);
+    return (1 + Math.floor(Math.hypot(end.x - start.x, end.y - start.y) / 95)) * TROOP_RULES.TRAVEL_TURN_MULTIPLIER;
   }
 
   queueDeployment(id, code) {
