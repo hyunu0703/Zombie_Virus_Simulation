@@ -1261,18 +1261,24 @@
       get("national-survivors").textContent = formatPeople(totals.survivors ?? totals.healthy);
       let count = totals.infected;
       let population = current;
+      let healthyPopulation = totals.survivors ?? totals.healthy;
       if (selection) {
         count = 0;
         population = game ? 0 : regionPopulation(selection.code);
+        healthyPopulation = population;
         if (game) {
           for (const code of districtsByProvince.get(selection.code) ?? [selection.code]) {
             const { healthy, infected } = game.districts.get(code);
             count += infected;
             population += healthy + infected;
+            healthyPopulation += healthy;
+            healthyPopulation += game.units.filter(unit => !unit.target && unit.location === code)
+              .reduce((sum, unit) => sum + unit.strength, 0);
+            if (code === game.headquarters) healthyPopulation += game.reserve;
           }
         }
       }
-      get("population-total").textContent = formatPeople(population);
+      get("population-total").textContent = formatPeople(healthyPopulation);
       paintInfectionStats(count, population, get("infected-total"), get("infection-rate"));
     }
 
@@ -1592,7 +1598,7 @@
       get("selection-title").textContent = showNational ? "전국 인구" : "지역 인구";
       get("selection").textContent = showNational ? "대한민국" : selection ? fullName(selection) : "지도에서 지역을 선택하세요.";
       get("region-details").hidden = !showPopulation;
-      get("population-label").textContent = game ? "현재 지역 인구 · 대피 및 진압 반영" : "주민등록 거주자";
+      get("population-label").textContent = game ? "현재 지역 인구 · 대피 및 감염 반영" : "주민등록 거주자";
       get("local-infection-stats").hidden = !game || !selection;
       get("actions").hidden = !selection;
       get("google-link").hidden = !selection;
@@ -1674,12 +1680,7 @@
       paths.get(keyboardRegion.provinces).focus();
     });
     get("command-district").addEventListener("change", (event) => {
-      setCommandDistrict(event.target.value);
-      const region = regions.get(commandCode);
-      pinPoint = regionCenter(region);
-      mapPlaceName.textContent = namedDistrict(commandCode);
-      positionPin();
-      scheduleDistrictLabels();
+      selectRegion(regions.get(event.target.value));
     });
     get("command-unit").addEventListener("change", paintCommands);
     get("evacuation-destination").addEventListener("change", paintCommands);

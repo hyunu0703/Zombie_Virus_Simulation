@@ -14,6 +14,22 @@ function game(homePopulation = 10000) {
 }
 const strengths = g => Array.from(g.units, u => u.strength);
 
+test('designated evacuation corridor transfers residents only to its destination', () => {
+  const g = game();
+  g.neighbors.set('A', new Map([['B', true], ['C', true]]));
+  g.outbreaks = [{ code: 'A', reportTurn: 0, confirmTurn: 999 }];
+  g.queueBlockade('A', 'corridor', 'B');
+  const before = ['A', 'B', 'C'].map(code => g.districts.get(code).healthy);
+  const nationalBefore = g.totals().healthy;
+  g.advance();
+  const moved = g.districts.get('A').evacuated;
+  assert.ok(moved > 0);
+  assert.equal(g.districts.get('A').healthy, before[0] - moved);
+  assert.equal(g.districts.get('B').healthy, before[1] + moved);
+  assert.equal(g.districts.get('C').healthy, before[2]);
+  assert.equal(g.totals().healthy, nationalBefore);
+});
+
 test('initial accounting preserves source population and handles shortages in ID order', () => {
   const g = game();
   assert.deepEqual(strengths(g), [600, 600, 600]);
