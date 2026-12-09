@@ -136,21 +136,20 @@
     .map-foot i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
     .map-foot .infection-key { background: var(--infection); }
     .map-foot .spread-key { color: var(--infection-text); font-weight: 750; }
-    .sidebar { align-self: start; background: var(--panel); }
+    .sidebar { display: flex; flex-direction: column; align-self: start; background: var(--panel); }
     .selection { padding: 18px 16px; }
     .selection h2 { margin-bottom: 10px; }
     #selection { font-size: 1.03rem; font-weight: 750; }
-    .region-details { border-top: 1px solid var(--line); }
+    .region-details { order: -1; border-bottom: 1px solid var(--line); }
     .population { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
     .population p { color: var(--muted); font-size: .8rem; }
     .population strong { display: block; margin-block: 3px 6px; color: var(--accent); font-size: clamp(1.4rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
     .population-note { margin-top: 6px; }
     .population .infection-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
     .population .infection-stats strong { color: var(--infection-text); margin-bottom: 0; }
-    .selection .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+    .selection .actions { display: flex; align-self: flex-end; margin-left: auto; }
     .selection a, .selection button { font-size: .8rem; }
     .selection a { color: var(--accent); }
-    #population-source { display: inline-block; margin-top: 10px; }
     .selection button { border: 0; padding: 6px 1px; background: transparent; color: var(--muted); }
     .gamebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
     .gamebar p { flex: 1 1 190px; font-size: .84rem; color: var(--muted); }
@@ -163,19 +162,30 @@
     .gamebar button:hover:not(:disabled), .command button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
     button:disabled { opacity: .5; cursor: default; }
     #start-game { background: var(--accent); color: #19221a; font-weight: 750; }
-    .command, .news { border-top: 1px solid var(--line); padding: 14px 16px; }
+    .command { border-top: 1px solid var(--line); padding: 14px 16px; }
     .command { display: grid; gap: 9px; }
-    .command p, .command li, .news p { color: var(--muted); font-size: .81rem; line-height: 1.5; }
+    .command p, .command li { color: var(--muted); font-size: .81rem; line-height: 1.5; }
     .command label { display: grid; gap: 5px; font-size: .8rem; color: var(--muted); }
     .command select { width: 100%; }
     .command-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .unit-list, .news ol { list-style: none; padding: 0; margin: 0; }
     .unit-list li + li { margin-top: 4px; }
-    .news h2 { margin-bottom: 8px; }
-    .news ol { max-height: 128px; overflow: auto; }
-    .news button { width: 100%; display: flex; gap: 9px; align-items: baseline; text-align: left; padding: 8px; background: transparent; border: 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
-    .news button:hover { background: #263429; }
-    .news time { color: var(--muted); white-space: nowrap; }
+    .news {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      z-index: 3;
+      width: min(420px, calc(100% - 84px));
+      color: #fff;
+      text-shadow: 0 0 4px #000, 0 0 10px #000, 0 0 18px #000e, 0 1px 28px #000b;
+      pointer-events: none;
+    }
+    .news h2 { margin-bottom: 6px; font-size: .9rem; letter-spacing: -.03em; }
+    .news p { font-size: .75rem; line-height: 1.5; }
+    .news ol { font-size: .75rem; line-height: 1.5; max-height: 4.5em; overflow: auto; pointer-events: auto; scrollbar-width: thin; scrollbar-color: #ffffff80 transparent; }
+    .news button { width: 100%; display: flex; gap: 9px; align-items: baseline; text-align: left; padding: 0 2px; background: transparent; border: 0; color: inherit; text-shadow: inherit; font-size: inherit; line-height: inherit; }
+    .news button:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .news time { white-space: nowrap; }
     #response-map { pointer-events: none; }
     #troop-map { pointer-events: none; }
     .troop-route { stroke: #b99bff; stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
@@ -282,6 +292,11 @@
             </svg>
             <p id="map-place-name"></p>
           </div>
+          <section id="news" class="news" aria-labelledby="news-title" hidden>
+            <h2 id="news-title">전국 속보</h2>
+            <p id="news-empty">감염 의심 신고를 기다리는 중입니다.</p>
+            <ol id="news-items" aria-live="polite" aria-relevant="additions"></ol>
+          </section>
           <div class="map-tools" role="group" aria-label="지도 확대와 이동">
             <button type="button" id="zoom-in" aria-label="지도 확대" title="지도 확대">+</button>
             <button type="button" id="zoom-out" aria-label="지도 축소" title="지도 축소">−</button>
@@ -303,11 +318,6 @@
           <h2 id="selection-title">지역 인구</h2>
           <p id="selection" role="status">지도에서 지역을 선택하세요.</p>
         </div>
-        <section id="news" class="news" aria-labelledby="news-title" hidden>
-          <h2 id="news-title">전국 속보</h2>
-          <p id="news-empty">감염 의심 신고를 기다리는 중입니다.</p>
-          <ol id="news-items" aria-live="polite" aria-relevant="additions"></ol>
-        </section>
         <section id="command" class="command" aria-labelledby="command-title" hidden>
           <h2 id="command-title" tabindex="-1">지역 대응</h2>
           <label id="district-picker" hidden>명령할 시·군·구
@@ -339,8 +349,8 @@
             <button id="resupply" type="button">본부 보충</button>
             <button id="recruit" type="button">현지 소집</button>
           </div>
-          <p id="unit-order-help"></p>
-          <p id="combat-status" aria-live="polite"></p>
+          <p id="unit-order-help" hidden></p>
+          <p id="combat-status" hidden></p>
           <ul id="unit-list" class="unit-list" aria-label="부대 현황"></ul>
         </section>
         <div id="region-details" class="selection region-details" hidden>
@@ -358,17 +368,17 @@
                 <p>감염률</p>
                 <strong id="infection-rate"></strong>
               </div>
+              <div class="actions" id="actions" hidden>
+                <button id="clear" type="button">선택 해제</button>
+              </div>
             </div>
-          </div>
-          <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer">출처 · 행정안전부 주민등록 인구통계</a>
-          <div class="actions" id="actions" hidden>
-            <a id="google-link" target="_blank" rel="noopener noreferrer">Google 지도에서 보기</a>
-            <button id="clear" type="button">선택 해제</button>
           </div>
         </div>
       </aside>
     </div>
     <footer class="credits">
+      <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer">인구 출처 · 행정안전부 주민등록 인구통계</a>
+      <a id="google-link" target="_blank" rel="noopener noreferrer" hidden>Google 지도에서 보기</a>
       <a href="https://www.google.com/maps/search/?api=1&amp;query=대한민국" target="_blank" rel="noopener noreferrer">지명 참고 · Google 지도</a>
       <a href="https://www.vworld.kr/" target="_blank" rel="noopener noreferrer">경계 원본 · 국가공간정보포털 (2023년 7월)</a>
       <a href="https://github.com/KnellBalm/kr-admin-geojson" target="_blank" rel="noopener noreferrer">경계 가공 · kr-admin-geojson</a>
@@ -1585,6 +1595,7 @@
       get("population-label").textContent = game ? "현재 지역 인구 · 대피 및 진압 반영" : "주민등록 거주자";
       get("local-infection-stats").hidden = !game || !selection;
       get("actions").hidden = !selection;
+      get("google-link").hidden = !selection;
       paintInfectionDetails();
       get("population-note").hidden = true;
       if (selection) {
