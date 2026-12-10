@@ -221,18 +221,20 @@
       .map-foot { font-size: .75rem; }
     }
   </style>
+  <link rel="stylesheet" href="interface.css">
 </head>
 <body>
   <header class="top">
     <div class="shell">
       <span class="mark" aria-hidden="true"></span>
-      <span class="brand">ZOMBIE SIMULATION</span>
+      <h1 class="brand">전국 감염 대응 <small>ZOMBIE SIMULATION</small></h1>
+      <nav><button id="open-research" disabled>연구 · 4 RP</button><button id="open-help">도움말</button></nav>
     </div>
   </header>
   <main class="shell">
-    <div class="intro">
+    <div class="intro" id="intro">
       <div>
-        <h1>전국 감염 대응</h1>
+        <h2>대응 본부를 선택하세요</h2>
         <p>대응 본부를 정하고 전국 감염자를 제거하세요. 비감염 민간인이 0명이 되면 패배합니다.</p>
       </div>
       <div class="country"><strong>대한민국</strong> <span id="coverage"></span></div>
@@ -240,21 +242,21 @@
     <div class="workspace">
       <section class="map-panel" aria-labelledby="map-title">
         <div class="map-head">
-          <h2 id="map-title">전국 행정구역 지도</h2>
+          <h2 id="map-title" class="sr-only">전국 행정구역 지도</h2>
           <dl class="national-stats" id="national-stats" hidden>
             <div>
-              <dt>전국 감염자 수</dt>
+              <dt>감염</dt>
               <dd id="national-infected-total"></dd>
             </div>
             <div>
-              <dt>전국 감염률</dt>
+              <dt>감염률</dt>
               <dd id="national-infection-rate"></dd>
             </div>
             <div>
               <dt>비감염 민간인</dt>
               <dd id="national-healthy"></dd>
             </div>
-            <div><dt>비감염 생존자</dt><dd id="national-survivors"></dd></div>
+            <div class="secondary-stat"><dt>군인 포함 생존자</dt><dd id="national-survivors"></dd></div>
           </dl>
         </div>
         <div id="gamebar" class="gamebar">
@@ -304,13 +306,13 @@
           </div>
         </div>
         <div class="map-foot">
-          <span>드래그로 이동 · 마우스 휠 또는 +/−로 확대·축소</span>
+
           <span><i></i>선택한 지역</span>
           <span><i class="infection-key" aria-hidden="true"></i>감염 범위</span>
           <span><b class="spread-key" aria-hidden="true">→</b>전파 방향</span>
           <span><i class="blockade-key" aria-hidden="true"></i>봉쇄 · 감염 의심</span>
           <span><i class="route-key" aria-hidden="true"></i>대피로 · 대응 본부</span>
-          <span>금빛 문장: 본부 / 방패 1·2·3: 부대 번호 / 보라 점선: 이동 / 주황 링: 이번 턴 교전</span>
+<span>♜ 본부</span><span>◇ 부대</span><span>┄ 이동</span><span>◯ 교전</span>
         </div>
       </section>
       <aside class="sidebar" aria-labelledby="selection-title">
@@ -320,19 +322,20 @@
         </div>
         <section id="command" class="command" aria-labelledby="command-title" hidden>
           <h2 id="command-title" tabindex="-1">지역 대응</h2>
+          <div class="panel-tabs" role="group" aria-label="명령 화면"><button id="tab-region" aria-pressed="true">지역 대응</button><button id="tab-army" aria-pressed="false">부대</button></div>
           <label id="district-picker" hidden>명령할 시·군·구
             <select id="command-district"></select>
           </label>
           <p id="command-status"></p>
-          <label>대피 목적지
+          <details class="corridor-options"><summary>대피로 설정</summary><label>대피 목적지
             <select id="evacuation-destination"></select>
-          </label>
+          </label></details>
           <div class="command-actions">
             <button id="blockade" type="button">전면 봉쇄</button>
             <button id="set-corridor" type="button">지정 대피로 유지</button>
             <button id="lift-blockade" type="button">봉쇄 해제</button>
           </div>
-          <label>대응 부대
+          <div id="army-controls"><label>대응 부대
             <select id="command-unit">
               <option value="1">제1부대</option>
               <option value="2">제2부대</option>
@@ -351,8 +354,9 @@
           </div>
           <p id="unit-order-help" hidden></p>
           <p id="combat-status" hidden></p>
-          <ul id="unit-list" class="unit-list" aria-label="부대 현황"></ul>
+          <ul id="unit-list" class="unit-list" aria-label="부대 현황"></ul></div>
         </section>
+        <button id="research-card" class="research-card" disabled>본부 지정 후 연구를 시작하세요</button>
         <div id="region-details" class="selection region-details" hidden>
           <div id="population" class="population">
             <p id="population-label">주민등록 거주자</p>
@@ -376,14 +380,20 @@
         </div>
       </aside>
     </div>
-    <footer class="credits">
+    <footer><details><summary>데이터 출처 · 지도 정보</summary><div class="credits">
       <a id="population-source" href="https://jumin.mois.go.kr/statMonth.do" target="_blank" rel="noopener noreferrer">인구 출처 · 행정안전부 주민등록 인구통계</a>
       <a id="google-link" target="_blank" rel="noopener noreferrer" hidden>Google 지도에서 보기</a>
       <a href="https://www.google.com/maps/search/?api=1&amp;query=대한민국" target="_blank" rel="noopener noreferrer">지명 참고 · Google 지도</a>
       <a href="https://www.vworld.kr/" target="_blank" rel="noopener noreferrer">경계 원본 · 국가공간정보포털 (2023년 7월)</a>
       <a href="https://github.com/KnellBalm/kr-admin-geojson" target="_blank" rel="noopener noreferrer">경계 가공 · kr-admin-geojson</a>
-    </footer>
+    </div></details></footer>
   </main>
+  <dialog id="research-dialog" aria-labelledby="research-title">
+    <header class="research-header"><div><span class="eyebrow">RESEARCH & DEVELOPMENT</span><h2 id="research-title">연구·스킬</h2></div><span id="research-wallet"></span><button id="close-research" aria-label="연구 화면 닫기">✕</button></header>
+    <div class="research-layout"><div class="tree-area"><div class="tree-center">대응 본부 <span id="research-count">0 / 15</span></div><div id="branch-tabs" class="branch-tabs" role="group" aria-label="연구 가지"></div><div id="skill-tree"></div></div><section id="skill-detail" aria-live="polite"></section></div>
+    <footer class="research-footer"><p id="research-progress" role="status"></p><progress id="research-meter" max="1" value="0"></progress><small>시작 4 RP · 매 턴 +1 RP · 지역 진압 완료 +2 RP · 한 번에 연구 1개</small></footer>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title"><h2 id="help-title">작전 안내</h2><p>지도에서 본부를 지정하고 감염자를 모두 제거하세요. 비감염 민간인이 0명이 되면 패배합니다.</p><p>드래그로 지도 이동 · 휠 또는 +/−로 확대 · 방향키와 Enter로 지역 선택</p><p>지역·부대 명령은 다음 턴에 적용됩니다. 자동 진행은 2초마다 한 턴이며, 일시정지 후 한 턴씩 진행할 수 있습니다.</p><p>대피로 설정을 펼쳐 목적지를 고른 뒤 지정 대피로를 예약하세요. 충원은 민간인 또는 예비 병력을 사용합니다.</p><p id="data-help"></p><button id="close-help">닫기</button></dialog>
   <script id="boundary-data" type="application/json">
 {"provinces":[
 {"code":"11","province":"11","name":"서울특별시","bounds":[221.2,129.9,254.7,157.2],"path":"M250.5 153.2 250 153 250 153.2 250 153.3 249.4 153.8 249.4 154.1 249.1 154 249 153.9 249.1 153.9 249 153.8 248.5 153.8 248.3 153.8 248.4 153.9 248.3 154 248.1 154.1 247.9 154.4 247.5 154.4 247.4 154.6 247.3 154.7 247.1 155 247 155.5 246.7 155.6 246.6 155.9 245.8 155.8 245.8 156.1 245.9 156.3 245.7 156.4 245.7 156.6 245.6 156.8 245.7 157 245.5 156.9 245.3 157.1 244.6 157 244.2 157.2 244 157 243.8 156.9 243.7 156.7 243.6 156.6 243.3 156.2 242.8 156.1 242.8 155.9 242.9 155.8 243.1 155.5 243 155.4 243 155.1 242.8 154.7 243 154.5 242.8 154.2 242.8 154 242.7 154 242.7 153.9 242.8 153.6 242.6 153.4 242.4 153.5 242.4 153.7 242.2 153.9 242.3 154 242.1 154 242.1 154.2 241.2 154.5 240.9 154.5 240.7 154.2 240.4 153.6 240.4 153.4 240.3 153.2 240.2 153.3 239.7 153.3 239.8 153.6 239.7 153.8 239.5 153.9 239.2 154.1 238.9 154.3 238.6 154.3 238.6 154.4 238.3 154.4 238 154.6 237.7 154.8 237.6 155.1 237.1 155.4 237.2 155.8 237 156 236.8 156 236.7 156.1 236.5 156.1 235.9 156.1 235.6 156.3 235.3 156.3 235.2 156.4 235.1 156.4 235 156.1 235 156 234.8 155.7 234.4 155.5 234.4 155.2 234.3 155 234.3 155.1 233.9 155.4 233.6 156 233.5 156 233.3 156 233 156.1 232.8 156.6 232.2 156.6 232.2 156.4 231.9 156.1 232 156 231.8 155.5 231.6 155.3 231.6 155.2 231.7 155.2 231.5 154.7 231.4 154.8 231.2 154.8 231.1 154.5 230.9 154.4 230.9 154.1 230.8 154 230.9 153.9 231.1 153.9 231 153.7 230.7 153.7 230.6 153.6 230.8 153.4 230.5 153.2 229.9 151.8 229.8 151.8 229.9 151.6 229.7 151.5 229.8 151.4 230 151.5 230.1 151.1 229.8 151.2 229.8 151 229.9 151 230 151 229.9 150.9 229.7 150.9 229.7 151 229.6 151 229.5 150.8 229.6 150.8 229.5 150.7 229.6 150.6 229.5 150.5 229.3 150.6 229.4 150.6 229.2 150.8 229 151 228.6 151.4 228.4 151.5 228.2 151.8 227.7 151.8 227.6 152.7 227.5 152.5 227.1 152.5 226.8 152.6 226.8 152.4 226.5 152.2 226.3 152.4 225.9 152.4 225.7 152.5 225.7 152.4 225.6 152.4 225.6 152.5 225.5 152.5 225.5 152.6 225.4 152.7 225.2 152.5 225.2 152.4 225.4 152.2 225.5 152.2 225.5 152 225.6 151.8 225.5 151.5 225.9 151.2 225.8 151 225.2 150.7 225 150.4 225.1 150.2 225.3 150.2 225.6 150.1 225.6 149.9 225.7 149.8 225.8 149.4 225.8 149.2 226.2 149.1 226.1 149.1 226.2 149 225.9 148.9 225.9 148.6 225.8 148.4 226 148 226 147.7 226.3 147.3 226.2 147.2 226.3 147.1 226 147 225.9 146.7 225.9 146.6 225.7 146.5 225.8 145.9 225 145.9 224.5 145.6 224.6 145.6 224.1 145.7 224 145.9 224.1 145.9 223.9 146 224 146.2 223.6 146.4 223.5 146.1 223.5 146 223.6 145.9 223.3 145.8 223.3 145.6 223 145.4 222.2 145.3 222 145.1 221.7 145.2 221.6 145 221.6 144.9 221.4 144.8 221.4 144.6 221.3 144.6 221.3 144.5 221.2 144.5 221.3 144.4 221.3 144.3 221.8 144.3 221.9 144.2 221.7 144.1 221.9 144 222 143.9 222.1 143.8 222.2 144 222.2 143.8 222.1 143.8 222.2 143.6 222 143.5 222 143.2 222 143.3 222.1 143.4 222.3 143.3 222.3 143.2 222.4 143.2 222.6 143.1 222.4 143 222.6 142.9 222.5 142.9 222.6 142.6 223 142.4 223.1 142.4 223.1 142.3 223.2 142.2 223.3 141.9 223.5 142.3 223.4 142 223.5 141.7 223.5 141.5 223.6 141.7 223.6 141.5 223.7 141.7 223.8 141.6 223.7 141.5 223.9 141.2 224.1 141.2 224.1 141.1 223.9 140.9 223.9 140.8 224 140.8 223.8 140.5 223.8 140.2 223.8 140 224 139.9 224 139.7 224.2 139.5 225.4 140.5 225.5 140.7 227.5 142.1 228.3 142.8 228.3 142.6 228.7 142.5 229.2 142.3 230.1 142.2 230.1 142.1 230.2 142 230.1 141.9 230.2 141.6 230.1 141.6 230.2 141.4 230.3 141.3 230.4 141 230.8 140.6 231 140.6 230.8 140.9 230.9 141 231 141.1 231.2 141.1 231.3 141.2 231.5 141.1 231.7 141.1 232 141 231.9 140.7 232.1 140.5 232 139.7 232.2 139.6 232 138.9 232.3 138.1 232.4 138.1 232.4 137.9 232.6 137.8 232.5 137.6 232.7 137.4 232.7 137.1 232.5 136.7 232.9 136.4 232.8 136.1 233 135.6 232.6 135.4 232.4 135.1 233.1 135.5 233.9 135.4 234.4 135 234.9 134.9 235.2 134.3 235.8 134.1 235.8 134.3 236.1 134.5 236.3 134.5 236.6 134.7 236.6 135.2 236.7 135.3 236.7 135.8 237.1 136.7 236.8 137 236.7 137 236.7 137.1 237.1 137 237.2 136.9 237.5 136.9 237.8 136.8 238 136.8 238.2 136.6 238.5 136.5 238.7 136.4 238.9 136.4 238.7 136.4 238.9 136 238.8 135.8 238.7 135.8 238.7 135.6 238.9 135.4 238.8 135.4 238.7 135 238.5 134.7 238.4 134.4 238.6 134.4 238.9 134.1 239.1 133.6 239.4 133.5 239.5 133.3 239.5 132.5 239.4 132 239.5 132 239.8 131.7 240.1 131.6 240.2 131.6 240.4 131.5 240.7 131.6 240.6 130.8 240.8 130.7 240.8 130.3 241.1 130.1 241.2 129.9 242 130 242.2 129.9 242.3 130.1 242.5 130.7 242.6 130.7 242.6 130.8 243.1 130.7 243.3 130.5 243.4 130.5 243.4 130.6 243.6 130.8 243.9 130.6 244 130.9 244 131.2 244.1 131.4 244.1 131.3 244.4 131.1 244.8 131 245.1 130.5 245.4 130.5 245.5 130.6 245.8 130.6 246 130.5 246.5 130.4 246.7 130.6 246.7 130.8 246.8 131 247.2 131 247.4 131 247.7 131.1 247.7 131.4 247.4 131.8 247.4 132.1 247.4 132.2 247.5 132.3 247.6 132.6 247.7 132.7 247.7 133 247.6 133.4 247.6 133.6 247.5 133.7 247.3 134.1 247.5 134.7 247.4 135 247.4 135.1 247.6 135.5 247.9 135.6 248.2 135.5 248.5 135.5 248.7 135.7 248.9 135.7 249 136 248.8 136.1 249 136.4 249 136.6 248.9 136.6 249 136.7 248.9 136.9 248.5 137.2 248.3 137.8 248.4 137.8 248.4 138 248.8 137.9 249.3 138 249.3 138.1 249.4 138.2 249.3 138.5 249.4 138.8 249.3 139.1 249.5 139.2 249.4 139.5 249.1 140 249.4 140.5 249.3 140.6 249.1 140.7 248.9 141.1 248.7 141.7 248.3 141.9 248.1 142.4 248.1 142.7 248.3 142.9 248.1 143.8 248.1 144 248.4 144.4 248.5 144.4 248.7 144.2 249 144.1 249.1 144.2 249.1 144.3 249.2 144.3 249.4 144.1 249.8 143.7 250.3 143.4 251 143.2 251.9 143.2 253.3 142.1 253.7 142.1 254.2 141.9 254.2 142.1 254 142.2 254.1 142.5 254.2 142.8 254.3 143.1 254.4 143.5 254.6 143.9 254.5 144.7 254.6 144.8 254.6 145.3 254.7 145.5 254.5 145.4 254.4 145.3 254.1 145.5 253.9 145.4 253.6 145.5 253.4 145.5 253.4 145.6 253.1 145.5 252.3 146.5 252.3 147.1 252 147.4 251.8 147.8 251.7 147.8 251.6 148 251.6 148.4 251.2 148.4 251.5 148.6 251.5 148.7 251.3 148.8 251.3 148.9 251.2 149 251.2 149.1 251.3 149.3 251.3 149.5 251.7 149.7 251.8 149.7 252 149.5 252.2 149.7 252.5 149.8 252.6 149.7 252.9 150 252.8 150.3 252.8 150.6 252.6 151 252.7 151 251.9 151.6 251.8 151.8 251.8 152.3 251.5 152.3 251.5 152.6 250.6 152.5 250.6 152.9 250.6 153 250.6 153.2Z"},
@@ -695,7 +705,9 @@
       }
     }
   </script>
+  <script src="research.js"></script>
   <script src="simulation.js"></script>
+  <script src="interface.js"></script>
   <script>
     const data = JSON.parse(document.getElementById("boundary-data").textContent);
     const get = (id) => document.getElementById(id);
@@ -1310,6 +1322,7 @@
     }
 
     function paintGameStatus() {
+      if (typeof renderInterface === "function") renderInterface();
       get("start-game").hidden = Boolean(game);
       get("start-game").disabled = !selection;
       const active = Boolean(game && !game.outcome);
@@ -1344,6 +1357,7 @@
       }
       paintCommands();
       paintResponseMap();
+      renderInterface();
     }
 
     function paintCommands() {
@@ -1374,7 +1388,8 @@
       get("withdraw").disabled = disabled || moving || unit.location === headquarters ||
         (unit.order?.type === "move" && unit.order.code === headquarters);
       get("cancel-unit-order").disabled = disabled || moving || !unit.order;
-      get("reserve-status").textContent = "본부 공용 예비 " + formatPeople(game.reserve) + " · 자동 충전 없음";
+      get("reserve-status").textContent = "예비 병력 " + formatPeople(game.reserve);
+      get("reserve-status").title = "자동 충전 없음 · 보충 시 공용 예비 병력 소모";
       const help = [];
       for (const [button, type, label, resource] of [
         ["resupply", "resupply", "본부 보충", "본부 예비"],
@@ -1383,13 +1398,15 @@
         const { amount, reason } = game.manpowerOption(unit.id, type, commandCode);
         const queued = unit.order?.type === type && (type === "resupply" || unit.order.code === commandCode);
         get(button).disabled = Boolean(reason) || queued;
-        get(button).textContent = label + " +" + formatPeople(amount) + " / " + resource + " −" + formatPeople(amount);
+        get(button).textContent = label + (amount ? " +" + formatPeople(amount) : "");
+        get(button).title = reason || resource + " " + formatPeople(amount) + " 소모 · 다음 턴 적용";
         help.push(label + ": " + (reason || (queued ? "다음 턴 예약됨" : "다음 턴 처리 시 재계산")));
       }
       help.push(moving ? "이동 중: 재배치·복귀·보충·소집 불가" : "명령은 다음 턴 적용 · 새 예약은 기존 부대 예약을 대체");
       if (!moving && unit.location === commandCode) help.push("재배치: 현재 주둔지와 같은 지역");
       if (!moving && unit.location === headquarters) help.push("본부 복귀: 이미 본부 대기 중");
       get("unit-order-help").textContent = help.join(" · ");
+      get("unit-order-help").hidden = false;
       const combat = game.combat.get(commandCode);
       get("combat-status").textContent = combat
         ? "이번 턴 진압 " + formatPeople(combat.suppressed) + " · " + combat.losses.map(({ id, amount }) => "제" + id + "부대 손실 " + formatPeople(amount)).join(" · ")
@@ -1402,12 +1419,13 @@
           : entry.order.type === "resupply" ? "본부 보충 예약" : "현지 소집 예약";
         const status = entry.target
           ? namedDistrict(entry.target) + " 이동 중 · " + (entry.arrival - game.turn) + "턴 남음"
-          : namedDistrict(entry.location) + (entry.location === headquarters ? " 본부 대기" : " 주둔");
+          : (entry.location === headquarters ? "본부 대기" : namedDistrict(entry.location) + " 주둔");
         const loss = game.combat.get(entry.location)?.losses.find(({ id }) => id === entry.id);
         item.textContent = "제" + entry.id + "부대 · " + formatPeople(entry.strength) + " / " + formatPeople(entry.capacity) + " · " + status +
           (queued ? " · " + queued : "") + (loss ? " · 이번 턴 손실 " + formatPeople(loss.amount) : "");
         return item;
       }));
+      renderInterface();
     }
 
     function paintTroops() {
@@ -1573,6 +1591,7 @@
       paintCommands();
       paintResponseMap();
       paintNews();
+      renderInterface();
     }
 
     function stopTimer() {
@@ -1603,6 +1622,7 @@
       get("actions").hidden = !selection;
       get("google-link").hidden = !selection;
       paintInfectionDetails();
+      renderInterface();
       get("population-note").hidden = true;
       if (selection) {
         const provinceSelected = provinces.has(selection.code);
@@ -1816,6 +1836,7 @@
     });
     drawMap();
     setView(homeView);
+    initializeInterface();
   </script>
 </body>
 </html>

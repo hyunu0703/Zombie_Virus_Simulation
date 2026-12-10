@@ -16,6 +16,10 @@ class ContainmentGame {
       x: (bounds[0] + bounds[2]) / 2, y: (bounds[1] + bounds[3]) / 2,
     }]));
     this.neighbors = neighbors;
+    this.researchPoints = 4;
+    this.researched = new Set();
+    this.research = null;
+    this.researchHistory = [];
     this.turn = 0;
     this.outcome = null;
     this.news = [];
@@ -48,13 +52,44 @@ class ContainmentGame {
     });
   }
 
+  hasSkill(id) { return this.researched.has(id); }
+
+  researchOption(id) {
+    const skill = RESEARCH_SKILLS.find(s => s.id === id);
+    let reason = '';
+    if (!skill) reason = '알 수 없는 연구';
+    else if (this.outcome) reason = '게임 종료';
+    else if (this.hasSkill(id)) reason = '연구 완료';
+    else if (this.research) reason = '다른 연구가 진행 중입니다';
+    else if (skill.prerequisite && !this.hasSkill(skill.prerequisite)) reason = '선행 연구 필요';
+    else if (this.researchPoints < skill.cost) reason = '연구 포인트 ' + (skill.cost - this.researchPoints) + ' 부족';
+    return { skill, reason, duration: skill ? Math.max(1, skill.duration - Number(this.hasSkill('command'))) : 0 };
+  }
+
+  startResearch(id) {
+    const { skill, reason, duration } = this.researchOption(id);
+    if (reason) return false;
+    this.researchPoints -= skill.cost;
+    this.research = { id, remaining: duration, duration };
+    return true;
+  }
+
+  advanceResearch() {
+    this.researchPoints++;
+    if (!this.research || --this.research.remaining > 0) return;
+    this.researched.add(this.research.id);
+    this.researchHistory.push({ id: this.research.id, turn: this.turn });
+    this.research = null;
+  }
+
   report(type, code, destination = null) {
+    if (type === 'cleared') this.researchPoints += 2;
     this.news.push({ type, code, destination, turn: this.turn });
   }
 
   isSuspected(code) {
     return this.outbreaks.some((event) =>
-      event.code === code && this.turn >= event.reportTurn && this.turn < event.confirmTurn);
+      event.code === code && this.turn >= Math.max(0, event.reportTurn - Number(this.hasSkill('early'))) && this.turn < event.confirmTurn);
   }
 
   queueBlockade(code, mode, route = null) {
@@ -66,7 +101,7 @@ class ContainmentGame {
   travelTurns(unit, code) {
     const start = this.districts.get(unit.location);
     const end = this.districts.get(code);
-    return (1 + Math.floor(Math.hypot(end.x - start.x, end.y - start.y) / 95)) * TROOP_RULES.TRAVEL_TURN_MULTIPLIER;
+    return Math.max(1, (1 + Math.floor(Math.hypot(end.x - start.x, end.y - start.y) / 95)) * TROOP_RULES.TRAVEL_TURN_MULTIPLIER - Number(this.hasSkill('vehicles')));
   }
 
   queueDeployment(id, code) {
@@ -90,11 +125,11 @@ class ContainmentGame {
     if (this.outcome) reason = "게임 종료";
     else if (!unit) reason = "부대 없음";
     else if (unit.target) reason = "이동 중 명령 불가";
-    else if (type === "resupply" && unit.location !== this.headquarters) reason = "본부에 정지한 부대만 가능";
+    else if (type === "resupply" && unit.location !== this.headquarters && !this.hasSkill('supply')) reason = "본부에 정지한 부대만 가능";
     else if (type === "recruit" && (code === this.headquarters || unit.location !== code || !this.districts.has(code))) reason = "선택한 본부 외 지역에 주둔해야 함";
     else if (!["resupply", "recruit"].includes(type)) reason = "알 수 없는 명령";
     const amount = reason ? 0 : Math.min(unit.capacity - unit.strength,
-      type === "resupply" ? this.reserve : Math.min(TROOP_RULES.LOCAL_RECRUIT_LIMIT, this.districts.get(code).healthy));
+      type === "resupply" ? this.reserve : Math.min((this.hasSkill('recruitment') ? 300 : TROOP_RULES.LOCAL_RECRUIT_LIMIT), this.districts.get(code).healthy));
     if (!reason && !amount) reason = unit.strength >= unit.capacity ? "정원 도달" : type === "resupply" ? "본부 예비 없음" : "지역 비감염 민간인 없음";
     return { amount, reason };
   }
@@ -166,14 +201,15 @@ class ContainmentGame {
     const arrivals = new Map();
     for (const [code, district] of this.districts) {
       const concerned = this.isSuspected(code);
-      const target = district.infected > 0 ? 0.72 : concerned ? 0.35 : 0;
-      district.shelter += Math.max(-0.15, Math.min(0.15, target - district.shelter));
+      const target = district.infected > 0 ? (this.hasSkill('shelter') ? 0.85 : 0.72) : concerned ? 0.35 : 0;
+      const adjustment = this.hasSkill('broadcast') ? 0.25 : 0.15;
+      district.shelter += Math.max(-adjustment, Math.min(adjustment, target - district.shelter));
       if (!concerned && !district.infected) continue;
 
       const destinations = [...this.neighbors.get(code).keys()].filter((neighbor) =>
         this.allowsMovement(code, neighbor) && !this.districts.get(neighbor).infected && !this.isSuspected(neighbor));
       if (!destinations.length) continue;
-      const count = Math.floor(district.healthy * (1 - district.shelter) * (district.infected ? 0.018 : 0.008));
+      const count = Math.floor(district.healthy * (1 - district.shelter) * (district.infected ? 0.018 : 0.008) * (this.hasSkill('buses') && district.mode === 'corridor' ? 1.5 : 1));
       if (!count) continue;
 
       // Apply arrivals after departures so a citizen can only move once per turn.
@@ -202,12 +238,12 @@ class ContainmentGame {
       const troopEquivalent = participants.reduce((sum, unit) => sum + unit.strength, 0) / TROOP_RULES.CAPACITY;
       if (troopEquivalent) {
         const capacity = Math.min(16000, 450 + Math.ceil(district.infected * 0.25));
-        const removed = Math.min(district.infected, Math.floor(troopEquivalent * capacity));
+        const removed = Math.min(district.infected, Math.floor(troopEquivalent * capacity * (this.hasSkill('training') ? 1.2 : 1)));
         district.infected -= removed;
         district.removed += removed;
         if (removed > 0) {
           const losses = participants.map((unit) => {
-            const amount = Math.min(unit.strength, Math.max(1, Math.floor(unit.strength * 0.01)));
+            const amount = Math.min(unit.strength, Math.max(1, Math.floor(unit.strength * (this.hasSkill('elite') ? 0.005 : 0.01))));
             unit.strength -= amount;
             return { id: unit.id, amount };
           });
@@ -221,7 +257,7 @@ class ContainmentGame {
 
       const { healthy, infected, shelter } = district;
       const growth = infected * 0.77 * (healthy / (healthy + infected)) * (1 - shelter * 0.65) * 0.26 ** troopEquivalent;
-      this.infect(code, Math.max(1, Math.floor(growth)));
+      this.infect(code, Math.max(1, Math.floor(growth * (this.hasSkill('quarantine') ? 0.8 : 1))));
       if (district.spreadTurn > this.turn) continue;
       const ratio = district.infected / (district.healthy + district.infected);
       for (const [neighbor, border] of this.neighbors.get(code)) {
@@ -229,7 +265,7 @@ class ContainmentGame {
         if (destination.infected || !destination.healthy || transmissions.has(neighbor)) continue;
         if (!this.allowsMovement(code, neighbor)) continue;
         const threshold = district.mode === "corridor" || destination.mode === "corridor" ? 0.24 : 0.06;
-        if (ratio < threshold * (1 + shelter)) continue;
+        if (ratio < threshold * (1 + shelter) * (this.hasSkill('check') ? 1.25 : 1)) continue;
         transmissions.set(neighbor, { code: neighbor, from: code, border });
         district.spreadTurn = this.turn + 3;
         break;
@@ -255,11 +291,19 @@ class ContainmentGame {
   advance() {
     if (this.outcome) return;
     this.turn++;
+    this.advanceResearch();
     this.combat.clear();
     this.applyOrders();
     for (const { code, reportTurn, confirmTurn } of this.outbreaks) {
-      if (reportTurn === this.turn && !this.districts.get(code).infected) this.report("suspected", code);
+      if (Math.max(1, reportTurn - Number(this.hasSkill('early'))) === this.turn && !this.districts.get(code).infected) this.report("suspected", code);
       if (confirmTurn === this.turn) this.infect(code, 12);
+    }
+    if (this.hasSkill('cure')) {
+      for (const district of this.districts.values()) {
+        const recovered = Math.floor(district.infected * 0.01);
+        district.infected -= recovered;
+        district.healthy += recovered;
+      }
     }
     this.respondToNews();
     this.containAndSpread();

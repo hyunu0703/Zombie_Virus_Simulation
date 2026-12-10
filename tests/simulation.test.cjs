@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const context = vm.createContext({});
-vm.runInContext(fs.readFileSync('docs/simulation.js', 'utf8') + '\nthis.Game = ContainmentGame;', context);
+vm.runInContext(fs.readFileSync('docs/research.js', 'utf8') + '\n' + fs.readFileSync('docs/simulation.js', 'utf8') + '\nthis.Game = ContainmentGame;', context);
 const population = Object.freeze({ A: 10000, B: 10000, C: 10000 });
 function game(homePopulation = 10000) {
   const districts = ['A', 'B', 'C'].map((code, i) => ({ code, province: code, bounds: [i * 190, 0, i * 190, 0] }));
@@ -256,4 +256,86 @@ test('zero civilians loses even if headquarters troops clear the last infection'
   assert.equal(g.totals().infected, 0);
   assert.ok(g.totals().survivors > 0);
   assert.equal(g.outcome, 'lost');
+});
+
+test('research enforces costs, prerequisites, single queue, completion and terminal state', () => {
+  const g = game();
+  assert.equal(g.startResearch('vehicles'), false);
+  assert.equal(g.startResearch('invalid'), false);
+  assert.equal(g.startResearch('training'), true);
+  assert.equal(g.researchPoints, 2);
+  assert.equal(g.startResearch('early'), false);
+  g.advance(); assert.equal(g.hasSkill('training'), false);
+  g.advance(); assert.equal(g.hasSkill('training'), true);
+  assert.equal(g.researchPoints, 4);
+  assert.equal(g.startResearch('training'), false);
+  assert.equal(g.startResearch('vehicles'), true);
+  g.outcome = 'lost'; const remaining = g.research.remaining;
+  g.advance(); assert.equal(g.research.remaining, remaining);
+  assert.equal(g.startResearch('early'), false);
+  assert.equal(game().researched.size, 0);
+});
+
+test('all 15 nodes complete in branch order and command reduces later duration', () => {
+  const g = game(); g.researchPoints = 1000;
+  const ids = ['recruitment','supply','command','early','risk','forecast','check','quarantine','cure','training','vehicles','elite','shelter','broadcast','buses'];
+  for (const id of ids) {
+    assert.equal(g.startResearch(id), true, id);
+    const turns = g.research.remaining;
+    if (id === 'early') assert.equal(turns, 1);
+    for (let i=0;i<turns;i++) g.advance();
+    assert.equal(g.hasSkill(id), true, id);
+  }
+  assert.equal(g.researched.size, 15);
+  assert.equal(g.researchHistory.length, 15);
+});
+
+test('army upgrades improve suppression, travel and losses', () => {
+  const a=game(), b=game();
+  for (const id of ['training','vehicles','elite']) b.researched.add(id);
+  assert.equal(b.travelTurns(b.units[0], 'B'), a.travelTurns(a.units[0], 'B') - 1);
+  for (const g of [a,b]) { g.infect('A', 9000); g.containAndSpread(); }
+  assert.ok(b.combat.get('A').suppressed > a.combat.get('A').suppressed);
+  assert.ok(b.units[0].strength > a.units[0].strength);
+});
+
+test('supply and relief upgrades conserve people while expanding recruitment and evacuation', () => {
+  const a=game(), b=game();
+  b.researched.add('recruitment'); b.researched.add('supply');
+  for (const g of [a,b]) g.units[0].location='B';
+  assert.equal(a.manpowerOption(1,'recruit','B').amount,200);
+  assert.equal(b.manpowerOption(1,'recruit','B').amount,300);
+  assert.ok(a.manpowerOption(1,'resupply','B').reason);
+  const before=b.totals().survivors;
+  b.queueManpower(1,'resupply','B'); b.applyOrders();
+  assert.equal(b.units[0].strength,1000); assert.equal(b.totals().survivors,before);
+  for (const g of [a,b]) {
+    g.neighbors.set('B',new Map([['C',true]]));
+    g.outbreaks=[{code:'B',reportTurn:0,confirmTurn:999}];
+    g.districts.get('B').mode='corridor'; g.districts.get('B').route='C';
+  }
+  b.researched.add('buses'); a.respondToNews(); b.respondToNews();
+  assert.ok(b.districts.get('B').evacuated > a.districts.get('B').evacuated);
+  b.researched.add('shelter'); b.researched.add('broadcast');
+  b.infect('B',10); b.respondToNews();
+  assert.equal(b.districts.get('B').shelter, .4);
+});
+
+test('health and intelligence upgrades change growth, transmission, recovery and warning time', () => {
+  const a=game(), b=game();
+  b.researched.add('quarantine');
+  for (const g of [a,b]) {g.infect('B',1000);g.containAndSpread();}
+  assert.ok(b.districts.get('B').infected<a.districts.get('B').infected);
+  const c=game(),d=game();
+  for (const g of [c,d]) {
+    g.neighbors.set('B',new Map([['C',true]]));g.infect('B',420);g.districts.get('B').spreadTurn=0;
+  }
+  d.researched.add('check'); c.containAndSpread();d.containAndSpread();
+  assert.equal(c.districts.get('C').infected,8);assert.equal(d.districts.get('C').infected,0);
+  const e=game(),f=game(); f.researched.add('cure');
+  for (const g of [e,f]) g.infect('B',1000);
+  e.advance();f.advance();assert.ok(f.districts.get('B').infected<e.districts.get('B').infected);
+  assert.equal(f.totals().healthy+f.totals().infected+f.totals().active+f.reserve,30000);
+  f.outbreaks=[{code:'C',reportTurn:9,confirmTurn:12}]; f.turn=8;
+  assert.equal(f.isSuspected('C'),false);f.researched.add('early');assert.equal(f.isSuspected('C'),true);
 });

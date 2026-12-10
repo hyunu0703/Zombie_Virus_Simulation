@@ -15,7 +15,7 @@ const { once } = require('node:events');
     if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404).end(); return; }
-      res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8');
+      res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8');
       res.end(data);
     });
   });
@@ -55,12 +55,15 @@ const { once } = require('node:events');
       const id = ++next;
       pending.set(id, { resolve, reject });
       socket.send(JSON.stringify({ id, method, params }));
+      const timeout = setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('Timed out: ' + method)); } }, 15000);
+      timeout.unref();
     });
     const evaluate = async expression => {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
       return result.result.value;
     };
+    console.log('Browser connected');
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
@@ -68,6 +71,7 @@ const { once } = require('node:events');
       if (await evaluate('typeof ContainmentGame !== "undefined" && document.querySelectorAll(".province-region").length > 0')) break;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
+    console.log('Running game scenarios');
     console.log(await evaluate(`(() => {
       const check = (condition, name) => { if (!condition) throw Error(name); };
       selectRegion(data.districts[0]);
