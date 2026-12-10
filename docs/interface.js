@@ -52,6 +52,11 @@ function initializeInterface() {
 }
 function renderInterface() {
   if (!get('research-card')) return;
+  const outcome = game?.outcome;
+  const result = get('game-result');
+  result.hidden = outcome !== 'won' && outcome !== 'lost';
+  result.textContent = outcome === 'won' ? '게임 승리' : outcome === 'lost' ? '게임 패배' : '';
+  result.dataset.outcome = outcome ?? '';
   document.body.classList.toggle('playing', Boolean(game));
   get('open-research').disabled = get('research-card').disabled = !game;
   get('open-research').textContent = '연구 · ' + (game?.researchPoints ?? 4) + ' RP';

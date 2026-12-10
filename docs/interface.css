@@ -1,4 +1,22 @@
 /* Compact command center. The map remains the primary work surface. */
+.game-result {
+  position:absolute;
+  inset:0;
+  z-index:4;
+  display:grid;
+  place-items:center;
+  margin:0;
+  padding:16px;
+  pointer-events:none;
+  text-align:center;
+  font-size:clamp(2rem,5vw,4rem);
+  font-weight:800;
+  letter-spacing:-.04em;
+  color:var(--accent);
+  text-shadow:0 2px 6px #000,0 0 24px #000,0 0 50px #000;
+  background:radial-gradient(ellipse at center,#08100b99,transparent 65%);
+}
+.game-result[data-outcome="lost"] { color:var(--infection-text); }
 :root { --panel:#17201c; --line:#34463c; }
 button { border:1px solid #52664b; border-radius:7px; background:#24332a; color:var(--ink); padding:9px 12px; }
 button:hover:not(:disabled) { border-color:var(--accent); background:#30422e; }
